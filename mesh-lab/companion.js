@@ -1,0 +1,624 @@
+// 陪伴和追光使用同一套追逐、落爪与情绪反馈。所有时间都来自仿真步，暂停时一起停。
+const angryAfter = 3.8
+// room.svg 的绿垫占画面横向 57% 到 97%。高度是相对于地板原点的屏幕偏移。
+const deck = { left: .57, right: .97, top: .215, depth: .07 }
+class Companion {
+  constructor(room, savedMood) {
+    this.savedMood = savedMood
+    this.room = room
+    this.high = false
+    this.clock = 0
+    this.laps = 0
+    this.pat = -10
+    this.lastMove = -10
+    this.caught = -10
+    this.effort = 0
+    this.charge = 0
+    this.focus = 0
+    this.lash = 0
+    this.beat = 0
+    this.shoulderSpeed = this.bend = this.trail = 0
+    this.enter(room ? 'wait' : 'play')
+  }
+
+  enter(state) {
+    this.state = state
+    this.age = 0
+    if (state === 'wander') mouse = [0, 0]
+  }
+
+  display(rig, x, y, scale) {
+    stage.classList.toggle('chase', this.state === 'play')
+    const label = playing ? this.label : '已暂停'
+    if ($('status').textContent !== label) $('status').textContent = label
+    const mood = this.mood
+    if (this.displayedMood !== mood) {
+      this.displayedMood = mood
+      for (const button of moodButtons) button.classList.toggle('current', button.dataset.mood === mood)
+    }
+    if (!this.room) return
+    // 命中区域随同一帧的头骨、视角、卧姿缩放，不依赖屏幕的固定位置。
+    const size = scale * rig.headScale
+    const cx = x + scale * rig.head[0], cy = height - y - scale * rig.head[1]
+    this.head = { cx, cy, size }
+    const t = this.state === 'pet' ? this.age % 1.05 : 1
+    const heart = $('heart')
+    heart.style.opacity = hold(t, 0, .12, .55, .96)
+    if (t < 1) {
+      heart.style.left = cx + size * (27 + 3 * sin(TAU * t)) + 'px'
+      heart.style.top = cy - size * (26 + 17 * t) + 'px'
+      heart.style.transform = 'translate(-50%,-50%) rotate(12deg) scale(' + (.56 + .44 * ease(t, 0, .2)) + ')'
+    }
+  }
+
+  point(event) {
+    if (!this.head) return
+    const box = stage.getBoundingClientRect()
+    const x = event.clientX - box.left - stage.clientLeft
+    const y = event.clientY - box.top - stage.clientTop
+    const { cx, cy, size } = this.head
+    const dx = (x - cx) / size, dy = (y - cy) / size
+    const over = !this.jump && Math.hypot(dx / 30, (dy + 10) / 25) < 1
+    const down = event.type === 'pointerdown'
+    if (down) drag = { id: event.pointerId, kind: over ? 'pet' : 'light' }
+    if (drag && drag.id !== event.pointerId) return
+    stage.classList.toggle('petting', over && drag?.kind !== 'light')
+    if (drag?.kind === 'light') {
+      const up = height - y - floorY()
+      const high = x >= width * deck.left && x <= width * deck.right && Math.abs(up / height - deck.top) <= .08
+      this.light((x - width / 2) / (width * .34), up / spotRange(), high)
+    } else if (over && (playing || down)) {
+      this.pet(dx / 21)
+    } else if (!drag) {
+      mouse = [clamp(dx / 55, -1, 1), clamp(-dy / 62, -1, 1)]
+    }
+  }
+
+  pet(side) {
+    if (this.jump) return
+    if (this.state !== 'pet') {
+      this.standing = animator.pose.seated[0] < .45
+      this.enter('pet')
+    }
+    this.side = clamp(side, -1, 1)
+    this.pat = this.clock
+    this.effort = 0
+    this.hit = false
+    this.lash = 0
+    pace = 0
+  }
+
+  light(x, y, high = false) {
+    this.target = { x, y, high }
+    if (this.state !== 'play') {
+      this.charge = animator.pose.rest[0] > .45 ? .62 : .31
+      this.enter('play')
+      this.focus = 0
+      this.caught = -10
+      this.lastMove = this.clock
+      this.hit = false
+      pace = 0
+      this.previousSpot = null
+    }
+    this.placeLight()
+    // 蹬地前仍可收步或换边。小幅移动只修正方向，大幅改道从当前姿势重新接近。
+    const jump = this.jump
+    if (jump && jump.elapsed < .48) {
+      if (high === this.high) return this.releaseJump()
+      const next = this.route([jump.start[0] * width, jump.start[1] * height])
+      if (Math.abs(wrap(next.facing - jump.route.facing)) > .6) return this.releaseJump()
+      jump.aim = next
+    }
+  }
+
+  // 光点记录在房间里的位置。屏幕变化或到达另一层后，重新求一次出爪方向。
+  placeLight() {
+    const { x, y, high } = this.target
+    if (!high) {
+      // 右侧的地板在柜子前面，不能把光点投进抽屉。
+      const [px, py, pz] = tapPoint(paw)
+      const room = (py * cos(chaseView) - (Math.hypot(px, pz) + 24) * sin(chaseView)) * chaseSize()
+      const limit = 1 + (room / spotRange() - 1) * ease(x, -.14, .22)
+      setSpot(x, min(y, limit))
+      return
+    }
+    const size = chaseSize()
+    const middle = (deck.left + deck.right) / 2 - .5
+    const sx = width * (clamp(.5 + x * .34, deck.left + .035, deck.right - .035) - .5)
+    // 用前爪的可达半径求站位，让爪子能拍到台沿，四肢仍有支撑。
+    const dx = clamp(.65 * (sx - width * middle) / size, -61, 61)
+    if (Math.abs(dx) > 5) paw = dx > 0 ? -1 : 1
+    const [px, py, pz] = tapPoint(paw)
+    const dz = Math.sqrt(px * px + pz * pz - dx * dx)
+    const dy = (py * cos(chaseView) - dz * sin(chaseView)) * size
+    const back = clamp(y * spotRange() - deck.top * height - dy, -2 * size, 9 * size)
+    landing = [sx - dx * size, deck.top * height + back]
+    spot = [sx, landing[1] + dy]
+    showSpot()
+  }
+
+  resize() {
+    if (this.jump) this.jumpFrame(0)
+    if (this.state === 'play') {
+      this.placeLight()
+      this.previousSpot = spot
+    }
+  }
+
+  get wantsHigh() {
+    if (this.state === 'play') return this.target.high
+    if (this.state === 'bed') return this.laps % 2 === 0
+    return this.high && this.state !== 'wander'
+  }
+
+  // 先把两层的屏幕坐标还原到同一张俯视图。z 朝观察者，柜子前沿正下方是地板原点。
+  route(origin) {
+    const size = chaseSize(), depth = size * sin(chaseView)
+    const left = (deck.left - .5) * width / size, right = (deck.right - .5) * width / size
+    const front = deck.depth * height / depth
+    const play = this.state === 'play'
+    const pad = this.high ? origin : play ? landing : [(left + right) * size / 2, deck.top * height]
+    const floor = !this.high ? origin : play ? spot : this.stroll()
+    const pawHeight = this.high && play ? tapPoint(paw)[1] * cos(chaseView) * size : 0
+    const outside = [floor[0] / size, front + (pawHeight - floor[1]) / depth]
+    // 刚在柜前转过身时，重心可能还压在台沿的投影内。沿离它最近的边让出蹬地空间。
+    if (outside[0] > left && outside[1] < front) {
+      if (outside[0] - left < front - outside[1]) outside[0] = left
+      else outside[1] = front
+    }
+    const support = ([x, z]) => [clamp(x, left + 38, right - 45), clamp(z, 36 - front, front - 30)]
+    let inside = support([pad[0] / size, (deck.top * height - pad[1]) / depth])
+    if (this.high) inside = support(add(inside, scaleBy(unit(difference(outside, inside)), 41)))
+
+    // 宽屏时先在台上多走几步，避免从柜子最远处一跃横跨整个台面。
+    const near = support(outside)
+    inside = mix(near, inside, min(1, 54 / max(1, Math.hypot(...difference(inside, near)))))
+
+    // 从台面沿跳跃方向与前沿、左沿求交。跳下留一爪距离，跳上留出前爪越过台沿的空间。
+    const delta = difference(outside, inside)
+    const [dx, dz] = unit(delta)
+    const edge = min(dx < 0 ? (left - inside[0]) / dx : Infinity,
+      dz > 0 ? (front - inside[1]) / dz : Infinity)
+    const [px, , pz] = tapPoint(paw)
+    const reach = this.high && play ? Math.hypot(px, pz) : 0
+    const span = max(edge + (this.high ? 24 : 54), min(158, Math.hypot(...delta) - reach))
+    const ground = add(inside, scaleBy([dx, dz], span))
+    // 存屏幕比例，半空调整窗口时脚下的位置仍跟着房间走。
+    const high = [inside[0] * size / width, deck.top - inside[1] * depth / height]
+    const low = [ground[0] * size / width, deck.depth - ground[1] * depth / height]
+    const dir = this.high ? 1 : -1
+    return {
+      launch: this.high ? high : low, end: this.high ? low : high,
+      facing: Math.atan2(dir * dx, dir * dz), edge: edge / span
+    }
+  }
+
+  stroll() {
+    return [(-.21 + .04 * sin(this.laps * 4)) * width, .045 * height]
+  }
+
+  // 朝向由整次转身决定，只有四肢按步幅拆分。
+  turnTo(dt, heading, quick = false) {
+    const turn = wrap(heading - angle)
+    const rising = animator.pose.seated[0] > .08 || animator.pose.rest[0] > .05
+    if (!rising && Math.abs(turn) < .1) return false
+    gait = 'stand'
+    pace = 0
+    this.shoulderSpeed = this.bend = this.trail = 0
+    if (rising) {
+      animator.step(dt, gait, [clamp(turn, -1, 1), 0], 0, +$('damping').value, null, this)
+      return true
+    }
+    const duration = (.19 + .205 * Math.abs(turn)) * (quick ? .66 : 1)
+    this.turn = { start: angle, delta: turn, gaze: animator.pose.angles[0], duration, elapsed: 0, spot }
+    this.stepTurn(dt)
+    return true
+  }
+
+  stepTurn(dt) {
+    const turn = this.turn
+    const before = turn.elapsed / turn.duration
+    turn.elapsed += dt
+    const t = min(turn.elapsed / turn.duration, 1)
+    // 肩膀转到出口时，第一步已经在展开。后脚收步与向前加速共用一段时间。
+    const depart = !this.high && !this.wantsHigh && (this.state === 'wander' || this.state === 'bed')
+    if (depart && t > .64 && turn.duration - turn.elapsed < .23) {
+      this.age += dt
+      gait = this.idle(dt)
+    }
+    this.cadence = gait === 'walk' ? max(.36, pace / walkStep) : null
+    animator.step(dt, gait, [0, -.12], 0, +$('damping').value, null, this)
+    const { p, center, count, bend } = turningPose(animator.control, turn, t)
+    animator.pose = solvePose(p)
+    animator.pose.bend = bend
+    angle = wrap(turn.start + center)
+    if (t === 1) this.turn = null
+    else if (Math.floor(before * count) !== Math.floor(t * count)) {
+      // 被摸头或光点改道时，在换脚处交回当前关节目标，让下一帧从这里接着走。
+      const moved = this.state === 'play' && (this.age < this.charge ||
+        Math.hypot(...difference(spot, turn.spot)) > 22 * chaseSize())
+      if (moved || this.state === 'pet') {
+        animator.control = p
+        this.turn = null
+      }
+    }
+  }
+
+  // 先接近起跳区域，再转向落点。距离柜子太近时向后垫步。
+  cross(dt) {
+    const size = chaseSize()
+    const route = this.route(position)
+    const x = route.launch[0] * width, y = route.launch[1] * height
+    const dx = (x - position[0]) / size, dz = (position[1] - y) / (size * sin(chaseView))
+    const distance = Math.hypot(dx, dz)
+    const ready = distance < 43
+    const back = dx * sin(route.facing) + dz * cos(route.facing) < 0
+    const heading = ready || back ? route.facing : Math.atan2(dx, dz)
+    if (this.turnTo(dt, heading, this.state === 'play')) return
+    if (ready) {
+      this.jump = new Ledge()
+      this.jump.high = this.high
+      this.jump.route = route
+      this.jump.stride = ease(distance, 2, 36)
+      this.jump.side = sin(route.facing) * cos(route.facing) > .05 ? 1 : -1
+      this.jump.elapsed = 0
+      this.jump.clock = animator.time
+      this.jump.start = [position[0] / width, position[1] / height]
+      this.jump.angle = angle
+      this.jump.control = animator.control
+      gait = 'stand'
+      pace = this.shoulderSpeed = this.bend = this.trail = 0
+      return this.jumpFrame(dt)
+    }
+
+    const turn = wrap(heading - angle)
+    const steering = this.steer(turn, turn, distance, dt)
+    angle = wrap(angle + steering.spin * dt)
+    const go = ease(this.age, .14, .4)
+    pace = min(distance * 4, !back && this.state === 'play' ? 245 : walkStep * walkHz) * go
+    if (pace) position = mix(position, [x, y], min(1, pace * dt / distance))
+    gait = pace > 145 ? 'run' : pace > 4 ? 'walk' : 'stand'
+    this.cadence = gait === 'run' ? pace / runStep : (back ? -1 : 1) * clamp(pace / walkStep, .95, 2.45)
+    animator.step(dt, gait, [clamp(steering.bearing, -1, 1), this.high ? -.66 : .6],
+      clamp(steering.spin / 8, -1, 1), +$('damping').value, null, this)
+    this.pivot(animator.pose)
+  }
+
+  jumpFrame(dt) {
+    const jump = this.jump
+    jump.advanceJump(dt, this.state === 'play')
+    jump.clock += dt
+    if (jump.aim && jump.elapsed < .68) {
+      const t = 1 - Math.exp(-dt * 46)
+      const { route, aim } = jump
+      route.launch = mix(route.launch, aim.launch, t)
+      route.end = mix(route.end, aim.end, t)
+      route.facing += wrap(aim.facing - route.facing) * t
+      route.edge += (aim.edge - route.edge) * t
+    }
+    const { p, approach, u, arc, land } = jump.motion()
+    const { launch, end, facing, edge } = jump.route
+    const [x, y] = mix(mix(jump.start, launch, approach), end, u)
+    position = [x * width, y * height + arc * chaseSize() * (this.high ? 17 : 32)]
+    angle = jump.angle + wrap(facing - jump.angle) * ease(jump.elapsed, 0, .4)
+    const above = this.high ? 1 - u : u
+    const level = above > 1 - edge ? 1 : 0
+    this.flight = {
+      shadowY: height * (y + (level - above) * (deck.top - deck.depth)),
+      opacity: (1 - .94 * arc) * ease(Math.abs(above - (1 - edge)), 0, .17)
+    }
+    if (this.state === 'play') {
+      // 竖尾、展尾、再竖起，落地时直接接到追光的尾姿。
+      const running = ease(jump.elapsed, .12, .51) * (1 - ease(land, -.05, .34))
+      carryTail(p, this.clock, .82, this.lash, 0, { upright: .82, running, beat: this.beat })
+      p.tailFollow = [1]
+    }
+    // 尾根随骨盆，沿纵深扑跳时向一侧展尾保持平衡。
+    const sweep = jump.side * cos(facing) ** 4 * hold(jump.elapsed, .08, .5, 1.18, 1.55)
+    const root = p.tail[0]
+    p.tail = p.tail.map((v, i) => add(root, yaw(difference(v, root), sweep * (.4 + .12 * i))))
+    const blend = ease(jump.elapsed, 0, .22)
+    if (blend < 1) blendControls(p, jump.control, blend)
+    if (this.state === 'play') {
+      p.expression[1] = 1.27 * this.focus
+      // 前爪接住体重时先看向目标，后脚落稳再交给转身控制。
+      if (land > -.12 && this.high !== this.wantsHigh) {
+        const [dx, dz] = groundOffset()
+        const track = ease(land, -.12, .28)
+        const look = clamp(wrap(Math.atan2(dx, dz) - angle), -1.1, 1.1)
+        p.angles = mix(p.angles, [.82 * look, .25, 0], track)
+        p.pupils = mix(p.pupils, [1.45 * look, -1.55], track)
+        p.head = mix(p.head, add(p.chest, yaw([0, 24, 24], .48 * look)), track)
+        p.travel[0] = max(p.travel[0], track)
+      }
+    }
+    animator.time = jump.clock
+    animator.control = p
+    animator.pose = solvePose(p)
+    if (land < .34) return
+
+    this.high = !this.high
+    this.releaseJump()
+    if (this.state === 'play') this.placeLight()
+    else if (this.high) this.enter('nest')
+  }
+
+  releaseJump() {
+    this.jump = this.flight = null
+    animator.previous = null
+    animator.action = 'stand'
+    animator.elapsed = 0
+    for (const key in animator.control) animator.velocity[key] = zeros(animator.control[key])
+  }
+
+  // angle 是躯干中线。肩、髋分别朝 angle ± bend，角速度之差使脊柱弯曲。
+  steer(turn, bearing, range, dt) {
+    // 正后方是 ±π 的交界。小幅移动光点时，延续已经开始的转向。
+    if (Math.abs(turn) > 2.7 && turn * this.shoulderSpeed < -4) turn -= Math.sign(turn) * TAU
+    const wanted = clamp((turn - this.bend) * 16, -11.5, 11.5)
+    this.shoulderSpeed += (wanted - this.shoulderSpeed) * (1 - Math.exp(-dt * 36))
+    const hipSpeed = this.bend * 21
+    this.bend += (this.shoulderSpeed - hipSpeed) * dt * .5
+    this.trail += (hipSpeed * .048 - this.trail) * (1 - Math.exp(-dt * 12))
+    const spin = (this.shoulderSpeed + hipSpeed) * .5
+    const plant = Math.sign(turn) * ease(Math.abs(turn) - 1.65 * Math.abs(this.bend), .96, 1.9) * ease(range, 35, 90)
+    if (plant && Math.abs(bearing) > 2.45) bearing = Math.sign(turn) * Math.abs(bearing)
+    // 给头部弹簧留出反应时间，避免看过头后又转回来。
+    return { spin, plant, bend: this.bend, bearing: bearing - spin * (dt + .039) }
+  }
+
+  // 肩胛和前腿绕胸廓转，后腿绕髋转。对整条已解出的腿链做刚体旋转，保持骨长。
+  pivot(p) {
+    const bend = this.bend
+    p.bend = bend
+    const around = (origin, v, radians) => add(origin, yaw(difference(v, origin), radians))
+    for (const side of ['L', 'R']) {
+      p['fore' + side] = p['fore' + side].map(v => around(p.chest, v, bend))
+      p['hind' + side] = p['hind' + side].map(v => around(p.hip, v, -bend))
+    }
+    p.head = around(p.chest, p.head, .69 * bend)
+    p.tail = p.tail.map((v, i) => around(p.hip, v, -bend - this.trail * i / (p.tail.length - 1)))
+  }
+
+  // 移动目标且确实没拍中才积累挫败感。测爪垫的三维距离，不用屏幕重叠代替接触。
+  play(dt) {
+    const moved = this.previousSpot ? Math.hypot(...difference(spot, this.previousSpot)) / chaseSize() : 0
+    if (moved > .35) this.lastMove = this.clock
+    this.previousSpot = spot
+    // 看见新目标时迅速扩瞳。触到光点后慢慢恢复，直至下一次移动。
+    const intent = Number(this.caught < 0 || this.lastMove > this.caught)
+    this.focus += (intent - this.focus) * (1 - Math.exp(-dt * (intent ? 16 : 3.3)))
+    if (this.jump) return this.jumpFrame(dt)
+    if (this.age < this.charge) {
+      const [dx, dz] = groundOffset()
+      const direction = this.room && this.high !== this.wantsHigh ? this.route(position).facing : Math.atan2(dx, dz)
+      this.bearing = clamp(wrap(direction - angle), -1, 1)
+      gait = animator.pose.seated[0] > .45 && this.age < .11 ? 'sit' : 'stand'
+      animator.step(dt, gait, [this.bearing, -.8], 0, +$('damping').value, null, this)
+      return
+    }
+    if (this.room && this.wantsHigh !== this.high) {
+      this.hit = false
+      return this.cross(dt)
+    }
+    const escaping = this.clock - this.lastMove < .48
+    this.effort = clamp(this.effort + dt * (escaping ? 1 : -.78), 0, 5)
+    this.lash += (ease(this.effort, 1.3, 1.92) - this.lash) * (1 - Math.exp(-dt * 7))
+    if (this.effort < 1.3) this.beat = this.clock
+    // 坐卧起步先腾出前爪。在窄台上换脚转身，跑动中的急转仍由支撑腿带动。
+    if (this.room && gait === 'stand') {
+      const facing = this.high ? chaseTarget().facing : angle
+      if (this.turnTo(dt, facing, true)) return
+    }
+    const start = position, before = angle, previous = animator.pose
+    const focus = chase(dt, this)
+    angle = wrap(angle + focus.spin * dt)
+    animator.step(dt, gait, [0, 0], clamp(focus.spin / 8, -1, 1), +$('damping').value, focus, this)
+    this.pivot(animator.pose)
+    if (focus.plant && !this.high) {
+      // 用支撑后掌在地面上的位移反推身体平移，换步后平滑交还给奔跑路径。
+      const leg = focus.plant > 0 ? 'hindR' : 'hindL'
+      const oldFoot = yaw(previous[leg].at(-1), before)
+      const foot = yaw(animator.pose[leg].at(-1), angle)
+      const [dx, , dz] = difference(oldFoot, foot)
+      const size = chaseSize()
+      const fixed = add(start, scaleBy([dx, -dz * sin(chaseView)], size))
+      // 在画布边缘缩小向外的步幅，留出回头的空间。
+      const room = dx * start[0] > 0 ? ease((width / 2 - Math.abs(start[0])) / size, 88, 108) : 1
+      position = mix(position, fixed, Math.abs(focus.plant) * room * (1 - clamp(previous.seated[0], 0, 1)))
+    }
+    this.hit = touchingLight()
+    if (this.hit) {
+      this.caught = this.clock
+      this.effort = 0
+    }
+    if (this.room && this.clock - this.lastMove > 1.8 && this.clock - this.caught < 1 &&
+      gait === 'tap' && animator.elapsed > 1.55 && drag?.kind !== 'light') {
+      this.hit = false
+      this.enter('proud')
+    }
+  }
+
+  // 目的地在地板上。先转到行走方向，再让平移速度和步频匹配。
+  walk(dt, [x, y], arrival) {
+    const dx = (x - position[0]) / chaseSize()
+    const dz = (position[1] - y) / (chaseSize() * sin(chaseView))
+    const distance = Math.hypot(dx, dz)
+    const heading = Math.atan2(dx, dz)
+    goalAngle = heading
+    if (distance < .8) {
+      this.enter(arrival)
+      pace = 0
+      return 'stand'
+    }
+    if (!this.turn && Math.abs(wrap(heading - angle)) >= .1) return 'stand'
+    const speed = min(walkStep * walkHz, distance * 5) * ease(this.age, .04, .32)
+    pace = speed
+    const amount = min(1, speed * dt / distance)
+    position = mix(position, [x, y], amount)
+    return 'walk'
+  }
+
+  idle(dt) {
+    const t = this.age
+    switch (this.state) {
+      case 'wait':
+        if (t > 5.6) this.enter('wander')
+        return 'sit'
+      case 'wander':
+        return this.walk(dt, this.stroll(), 'look')
+      case 'look':
+        goalAngle = -.64
+        if (t > 1.4) this.enter('wash')
+        return 'stand'
+      case 'wash':
+        if (t > 5.36) this.enter('bed')
+        return t < .65 || t > 5 ? 'sit' : 'groom'
+      case 'bed':
+        return this.walk(dt, [.046 * width, -.077 * height], 'nest')
+      case 'nest':
+        goalAngle = .82
+        if (t > 1.42) this.enter('sleep')
+        return t < .58 ? 'stand' : 'sit'
+      case 'sleep':
+        if (t > 29 + 6 * sin(this.laps)) {
+          this.laps++
+          this.enter('wake')
+        }
+        return 'sleep'
+      case 'wake':
+        if (t > 5.6) this.enter('wander')
+        return t < .65 ? 'sit' : t < 1.31 ? 'stand' : 'stretch'
+      case 'pet':
+        if (this.clock - this.pat > 2.25) this.enter('wait')
+        return this.standing ? 'stand' : 'sit'
+      case 'proud':
+        goalAngle = clamp(angle, -.61, .61)
+        if (t > 2.6) this.enter('wait')
+        return 'stand'
+    }
+  }
+
+  step(dt) {
+    this.clock += dt
+    if (this.turn) return this.stepTurn(dt)
+    this.age += dt
+    if (this.state === 'play') return this.play(dt)
+    if (this.jump) return this.jumpFrame(dt)
+    if (this.high !== this.wantsHigh) return this.cross(dt)
+    goalAngle = angle
+    gait = this.idle(dt)
+    if (gait === 'stand' && this.turnTo(dt, goalAngle)) {
+      this.age -= dt
+      return
+    }
+    this.cadence = gait === 'walk' ? max(.36, pace / walkStep) : null
+    animator.step(dt, gait, mouse, 0, +$('damping').value, null, this)
+    if (Math.abs(this.bend) + Math.abs(this.trail) > .001) {
+      this.steer(0, 0, 0, dt)
+      this.pivot(animator.pose)
+    }
+  }
+
+  // 在弹簧与 IK 之前叠加反应，肩、头、耳朵和尾巴仍走原来的骨骼链。
+  pose(p, focus) {
+    const dilation = 1.27 * this.focus
+    if (this.turn && gait === 'stand') {
+      // 转向途中就压低脖子看光点，落地后不用先恢复直立再低头。
+      const play = this.state === 'play'
+      const walk = this.state === 'wander' || this.state === 'bed'
+      if (play || walk) {
+        const up = play && !this.high && this.wantsHigh
+        // 台面狭窄，身体对准下一步，眼睛仍看着爪子要拍的点。
+        if (play && this.high && this.wantsHigh) {
+          const bearing = wrap(Math.atan2(...groundOffset()) - this.turn.start - this.turn.delta)
+          p.angles[0] = .87 * clamp(bearing, -1.26, 1.26)
+        }
+        p.head = add(p.chest, yaw([0, play ? 24 : 30, play ? 24 : 18], .58 * p.angles[0]))
+        p.travel = [1]
+        p.angles[1] = play ? (up ? -.23 : .24) : -.045
+        p.pupils[1] = play ? (up ? 1.25 : -1.56) : 0
+        if (play) carryTail(p, this.clock, .82, this.lash, 0, { upright: .82, beat: this.beat })
+      }
+    }
+    if (this.state === 'play' && !focus && this.age >= this.charge) {
+      p.expression = [0, dilation]
+    } else if (this.state === 'play' && !focus) {
+      const crouch = ease(this.age / this.charge, .32, 1)
+      p.expression = [0, dilation]
+      const up = this.room && !this.high && this.wantsHigh
+      p.pupils = [1.5 * this.bearing, up ? 1.65 : -1.3]
+      p.angles[0] += .24 * this.bearing * crouch
+      p.angles[1] += (up ? -.26 : .14) * crouch
+      p.squint = [0]
+      p.head[1] -= 5 * crouch
+      p.chest[1] -= 3.5 * crouch
+      for (const arm of [p.foreL, p.foreR]) arm[0][1] -= 3.5 * crouch
+      if (p.seated[0]) {
+        // 起扑前尾巴先从前爪旁向外绕开，直接插到身后会穿过腹部。
+        const free = ease(this.age / this.charge, 0, .87)
+        const back = [[-3, 11, -18], [-18, 12, -27], [-30, 13, -37], [-36, 17, -48], [-37, 25, -61], [-34, 31, -74]]
+        p.tail = p.tail.map((v, i) => {
+          const point = mix(v, back[i], free)
+          point[0] -= 45 * (i / 5) ** 2 * sin(Math.PI * free)
+          return point
+        })
+      }
+    } else if (focus) {
+      const lash = this.lash
+      const angry = ease(this.effort, angryAfter, angryAfter + .32)
+      p.expression = [angry, dilation - .8 * angry]
+      p.ears[0] += lash * .85
+      p.ears[1] += lash * .76
+      const aerial = (1 - lash) * (1 - ease(focus.pace, 115, 310)) * (1 - .92 * ease(Math.abs(this.bend), .12, .5))
+      // 跑起来时压尾保持平衡，准备拍击时竖直。等不及了就从尾根抽动两下。
+      carryTail(p, this.clock, aerial, lash, focus.spin / 13, {
+        upright: aerial, running: 1 - max(lash, aerial), beat: this.beat
+      })
+    } else if (this.state === 'pet') {
+      const happy = 1 - ease(this.clock - this.pat, 1.04, 1.86)
+      const nuzzle = happy * sin(this.age * 6)
+      p.squint[0] = happy * ease(this.age, 0, .09)
+      p.expression = [0, .52 * happy]
+      p.angles[1] -= .24 * happy
+      p.angles[2] += .19 * this.side * happy + .066 * nuzzle
+      p.head[0] += 2.6 * this.side * happy
+      p.head[1] += 1.7 * happy + .9 * nuzzle
+      p.ears = [happy * .6 + .26 * nuzzle, happy * .6 - .26 * nuzzle]
+      const lift = ease(this.age, .04, .47) * happy
+      if (this.standing) carryTail(p, this.clock, lift, 0, 0, { upright: lift })
+      else {
+        const up = [[-3, 13, -19], [-22, 14, -23], [-36, 22, -20], [-40, 39, -16],
+        [-41, 56, -14], [-40 + 2 * sin(7 * this.age), 73, -12]]
+        p.tail = p.tail.map((v, i) => mix(v, up[i], lift))
+      }
+    } else if (this.state === 'proud') {
+      carryTail(p, this.clock, 1, 0, 0, { upright: 1 - ease(this.age, 1.5, 2.58) })
+      p.squint[0] = hold(this.age, .61, .7, 1.06, 1.23)
+    } else if (this.state === 'look') {
+      p.angles[1] -= .24 * sin(this.age * 2)
+      p.pupils = [-1.2, 1.1]
+      p.expression[1] = .85 * hold(this.age, .03, .19, .62, 1.2)
+    }
+  }
+
+  get mood() {
+    return this.state === 'pet' || this.state === 'proud' || this.hit ? 'happy'
+      : this.state !== 'play' ? 'calm'
+        : this.effort > angryAfter ? 'angry' : this.effort > 1.6 ? 'impatient' : 'auto'
+  }
+
+  get label() {
+    if (this.jump) return this.high ? '跳回地面' : '跳上高台'
+    if (this.state === 'play') {
+      if (this.hit) return '拍到了！'
+      if (this.age < this.charge) return '发现光点'
+      if (this.mood === 'angry') return '生气了'
+      return this.mood === 'impatient' ? '有点不耐烦' : '盯住光点'
+    }
+    return {
+      wait: '等你摸摸', wander: '四处逛逛', look: '竖起耳朵', wash: '舔爪洗脸', bed: '去找睡窝',
+      nest: '准备趴下', sleep: '打盹中', wake: '伸个懒腰', pet: '蹭蹭你的手', proud: '得意洋洋'
+    }[this.state]
+  }
+}

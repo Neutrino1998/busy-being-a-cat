@@ -1,0 +1,572 @@
+const $ = id => document.getElementById(id)
+const stage = $('stage'), canvas = $('model'), wire = $('skeleton')
+const lines = wire.getContext('2d')
+const ground = document.querySelector('.ground')
+const settings = [...document.querySelectorAll('input[type=range]')]
+const actions = [...document.querySelectorAll('[data-action]')]
+const layers = [...document.querySelectorAll('[data-layer]')]
+const guide = document.querySelector('dialog')
+const reduce = matchMedia('(prefers-reduced-motion: reduce)')
+const angles = { life: .15, sit: 0, stand: TAU / 9, wave: 0, stretch: 1.14, walk: 1, run: 1.14, sleep: .69, groom: .76, eat: .99, chase: 0, ledge: 1.31 }
+const orbit = $('orbit')
+const moodButtons = [...document.querySelectorAll('[data-mood]')]
+const tips = orbit ? [
+  '暂停「走路」，打开转台。蓝绿和橙色区分远近，观察肩胛、肘和爪子怎样连接。',
+  '左右拖动旋转，上下拖动看头顶和下巴。调节尾巴粗细，看看圆环怎样跟着骨骼弯曲。',
+  '开启「叠加骨骼」。颜色交接的地方会同时受多根骨骼影响，试着看弯曲的尾巴。',
+  '打开「转台」观察各个角度。暂停动作后，转台仍然可以继续转动。'
+] : [
+  '选「走路」后按暂停，左右拖动黑猫。正面重叠的关节，转到侧面就分开了。',
+  '开启「叠加骨骼」，调节「尾巴粗细」，观察关节位置是否变化。',
+  '橙色在轮廓内，蓝绿色在轮廓外。拖动「轮廓融合」，看看耳根的拐角怎么变圆。',
+  '按下暂停，依次切换四个阶段，看看同一个姿势是怎么变成黑猫的。'
+]
+
+let render, animator, action, layer, playing, overlay, angle, goalAngle, zoom
+let width, height, ratio, lastTime, request, drag
+let paw = -1, pace = 0
+let orbiting = false, elevation = .038
+const chaseView = .36
+let ledge, sceneFrame, companion
+let landing = [0, 0]
+let mouse = [0, 0], position = [0, 0], spot = [0, 0], gait = 'sit'
+const framing = { life: 0, chase: 0, sit: 1, stand: 1, wave: 1, walk: .98, run: .82, stretch: .91, sleep: 1.07, groom: 1, eat: .92, ledge: 0 }
+const sampleTime = { life: 0, sit: 0, stand: 0, wave: 1.12, stretch: 1.71, walk: .22, run: .06, sleep: 2, groom: .88, eat: 1.06, chase: 0, ledge: .88 }
+const chaseSize = () => action === 'life' ? min(width / 360, height / 328, max(1, height * .46 - 58) / 110) : min(width / 360, height / 300)
+const floorY = () => height * (action === 'life' ? .325 : .38)
+const spotRange = () => height * (action === 'life' ? .14 : .18)
+const wrap = a => Math.atan2(sin(a), cos(a))
+
+// 追光时把鼠标映射到地面，给头、尾和脚各留出活动空间。
+function setSpot(x, y) {
+  spot = [clamp(x, -1, 1) * width * .34, clamp(y, -1, 1) * spotRange()]
+  // 从光点侧方接近，给落爪留出空间。上方目标也不会跑到猫背上。
+  const [dx, dz] = groundOffset()
+  if (Math.abs(dx) > 12) paw = dx > 0 ? -1 : 1
+  const side = -paw
+  const approach = side * clamp(Math.atan2(Math.abs(dx), dz), action === 'life' ? 0 : .54, 1.94)
+  const tip = tapPoint(paw)
+  const offset = projectPoint(tip, approach - Math.atan2(tip[0], tip[2]), chaseView)
+  landing = spot.map((coord, i) => coord - offset[i] * chaseSize())
+  showSpot()
+}
+
+function showSpot() {
+  $('spot').style.left = width / 2 + spot[0] + 'px'
+  $('spot').style.bottom = floorY() + spot[1] + 'px'
+}
+
+// 把光点反投影到爪垫中心所在的平面。距离、步频、视线和拍爪都以此为准。
+function groundOffset() {
+  const x = (spot[0] - position[0]) / chaseSize()
+  const y = (spot[1] - position[1]) / chaseSize()
+  return [x, (tapPoint(paw)[1] * cos(chaseView) - y) / sin(chaseView)]
+}
+
+function touchingLight() {
+  if (gait !== 'tap') return false
+  const foot = yaw((paw < 0 ? animator.pose.foreL : animator.pose.foreR).at(-1), angle)
+  const [dx, dz] = groundOffset()
+  return Math.hypot(dx - foot[0], tapPoint(paw)[1] - foot[1], dz - foot[2]) < pawRadius
+}
+
+function chaseTarget() {
+  const size = chaseSize()
+  const [dx, dz] = groundOffset()
+  const range = Math.hypot(dx, dz)
+  const heading = range < .01 ? angle : Math.atan2(dx, dz)
+  const x = (landing[0] - position[0]) / size
+  const z = (position[1] - landing[1]) / (size * sin(chaseView))
+  const gap = Math.hypot(x, z)
+  const close = 1 - ease(gap, 0, 70)
+  const path = Math.atan2(x, z)
+  const [px, , pz] = tapPoint(paw)
+  // 身体沿路径转向，快到落点时把出爪的一侧送到前面。视线独立跟踪目标。
+  const route = clamp(wrap(path - heading), -1, 1)
+  const facing = heading + route * (1 - close) - Math.atan2(px, pz) * close
+  return { facing, range, heading, gap, close, path }
+}
+
+function chase(dt, body) {
+  const { facing, range, heading, gap, close, path } = chaseTarget()
+  goalAngle = facing
+  const turn = wrap(goalAngle - angle), bearing = wrap(heading - angle)
+  const steering = body ? body.steer(turn, bearing, range, dt) : { spin: clamp(turn * 17, -13, 13), bearing, plant: 0, bend: 0 }
+  const { spin, plant, bend } = steering
+  const aligned = 1 - ease(Math.abs(turn - bend), .45, 1.64)
+  const backwards = cos(path - angle) < -.25
+  const desired = min(gap * 11, backwards ? 85 : 368) * aligned
+  pace += (desired - pace) * (1 - Math.exp(-dt * 23))
+  const fraction = min(1, pace * dt / max(.001, gap))
+  position = mix(position, landing, fraction)
+
+  const settled = gait === 'tap'
+  if (gap < (settled ? 6 : 2) && Math.abs(turn) < (settled ? .16 : .065) && pace < 60) gait = 'tap'
+  else gait = pace > (gait === 'run' ? 130 : 168) ? 'run' : 'walk'
+  const cadence = gait === 'run' ? pace / runStep : max(Math.abs(spin) * .18, clamp(pace / walkStep, .4, 2.45)) * (backwards && !plant ? -1 : 1)
+  return { ...steering, cadence, close, range, paw, pace, heading, clock: animator.time }
+}
+
+function poseOnLedge(dt) {
+  ledge.step(dt)
+  sceneFrame = ledge.frame()
+  angle = goalAngle = sceneFrame.facing
+  animator.time = ledge.clock
+  animator.control = sceneFrame.p
+  animator.pose = solvePose(sceneFrame.p)
+  animator.pose.bend = sceneFrame.bend
+}
+
+// 仿真时钟与显示帧率分开。单步和正常播放使用完全相同的更新路径。
+function advance(dt) {
+  const steps = Math.ceil(120 * dt)
+  for (let i = 0; i < steps; i++) {
+    const h = dt / steps
+    if (action === 'ledge') { poseOnLedge(h); continue }
+    if (companion) { companion.step(h); continue }
+    const chasing = action === 'chase'
+    const focus = chasing ? chase(h) : null
+    const turn = chasing ? wrap(goalAngle - angle) : 0
+    if (chasing) angle = wrap(angle + focus.spin * h)
+    zoom += (framing[action] - zoom) * (1 - Math.exp(-9 * h))
+    animator.step(h, chasing ? gait : action, mouse, clamp(turn * 2, -1, 1), +$('damping').value, focus)
+  }
+}
+
+function drawBones(frame, x, y, scale) {
+  lines.save()
+  lines.translate(x, height - y)
+  lines.scale(scale, -scale)
+  lines.lineCap = lines.lineJoin = 'round'
+  const unit = max(.68, 2.4 / scale)
+  // 深度较大的关节靠近镜头，后画。短骨链保留每个端点。
+  for (const chain of frame.bones.sort((a, b) => a[0][2] - b[0][2])) {
+    const tone = chain[0][2] > 7 ? '#c06432' : '#307b80'
+    const small = chain.length > 6
+    lines.beginPath()
+    for (const p of chain) lines.lineTo(p[0], p[1])
+    lines.strokeStyle = '#fff8e7'
+    lines.lineWidth = unit * 1.85
+    lines.stroke()
+    lines.strokeStyle = tone
+    lines.lineWidth = unit
+    lines.stroke()
+    for (const p of chain) {
+      lines.beginPath()
+      lines.arc(p[0], p[1], unit * (small ? .86 : 1.65), 0, TAU)
+      lines.fillStyle = '#fff9eb'
+      lines.fill()
+      lines.strokeStyle = tone
+      lines.lineWidth = unit * .75
+      lines.stroke()
+    }
+  }
+  lines.restore()
+}
+
+function draw() {
+  const chasing = action === 'chase' || action === 'life'
+  // 相机给垂尾和甩尾预留空间，避免跟着尾尖反复缩放。
+  const span = moods[action] && action !== 'sit' ? 212 : action === 'run' ? 171 : action === 'stretch' ? 180 : 141
+  const base = min(width / span, (height - 110) / 126)
+    / (1 + Math.abs(elevation - .038) * .38)
+  const tiny = chaseSize()
+  const climbing = action === 'ledge'
+  const scale = climbing ? ledgeScale() : tiny + (base - tiny) * zoom
+  const x = width / 2 + (climbing ? sceneFrame.x * scale : position[0])
+  const y = climbing ? height * .24 + sceneFrame.y * scale : chasing ? floorY() + position[1] : height * .5 - scale * (54 - 17 * animator.pose.rest[0] - 6 * animator.pose.dish[0])
+  const blend = layer === 1 ? 0 : +$('blend').value
+  const rig = buildRig(animator.pose, angle, animator.time, +$('tail').value, blend, climbing ? .018 : chasing ? chaseView : elevation)
+  if (chasing) $('spot').classList.toggle('hit', touchingLight())
+  if (companion) companion.display(rig, x, y, scale)
+  if (climbing) drawLedge(scale)
+  const flight = companion?.flight
+  const diameter = (climbing ? 82 - sceneFrame.air * 35 : chasing ? 85 + 36 * Math.abs(sin(angle)) : 98 + 34 * (1 - rig.seated)) * scale
+  Object.assign(ground.style, {
+    width: diameter + 'px', height: (chasing ? scale * (24 + 20 * (1 - rig.seated) * Math.abs(cos(angle))) : diameter * max(.15, Math.abs(sin(elevation)))) + 'px',
+    left: x + 'px', top: height - (climbing ? height * .24 + sceneFrame.shadow * scale : flight ? floorY() + flight.shadowY : y) + 'px',
+    opacity: flight ? flight.opacity : climbing ? (1 - sceneFrame.air * .85) * ease(Math.abs(sceneFrame.x - shelf.left), 0, 22) : 1,
+  })
+  render(rig, layer, [x * ratio, y * ratio, scale * ratio], blend, +$('stroke').value)
+  canvas.style.opacity = layer === 0 ? '.12' : '1'
+  lines.clearRect(0, 0, width, height)
+  if (overlay || layer === 0) drawBones(rig, x, y, scale)
+  const degrees = Math.round(angle * 360 / TAU) + '°'
+  if ($('angle').lastElementChild.textContent !== degrees) $('angle').lastElementChild.textContent = degrees
+}
+
+function tick(now) {
+  request = requestAnimationFrame(tick)
+  if (lastTime && now - lastTime < 15) return
+  if (lastTime) {
+    const dt = min(.08, (now - lastTime) / 1000)
+    if (orbiting) angle = goalAngle = wrap(angle + dt * TAU / 12)
+    if (playing) advance(dt * +$('speed').value)
+  }
+  lastTime = now
+  draw()
+}
+
+function schedule() {
+  cancelAnimationFrame(request)
+  lastTime = null
+  if ((playing || orbiting) && !document.hidden && !guide.open) request = requestAnimationFrame(tick)
+}
+
+function updateSettings() {
+  for (const input of settings) {
+    const value = Number(input.value)
+    input.style.setProperty('--progress', (value - input.min) / (input.max - input.min) * 100 + '%')
+    input.labels[0].querySelector('output').value = input.id === 'blend' || input.id === 'tail'
+      ? Math.round(value * 100) + '%' : value.toFixed(input.id === 'stroke' ? 1 : 2)
+  }
+}
+
+function sync() {
+  for (const button of actions) button.setAttribute('aria-pressed', button.dataset.action === action)
+  for (const button of layers) button.setAttribute('aria-pressed', +button.dataset.layer === layer)
+  const chasing = action === 'chase'
+  const climbing = action === 'ledge'
+  const living = action === 'life'
+  const interactive = living || chasing || climbing
+  if (orbit) {
+    ledgeCanvas.hidden = !climbing
+    $('room').hidden = !living
+  }
+  stage.classList.toggle('life', living)
+  stage.classList.toggle('ledge', climbing)
+  stage.classList.toggle('chase', chasing)
+  stage.classList.toggle('paused', !playing)
+  if (orbit) {
+    $('behind').hidden = !chasing
+    orbit.hidden = interactive
+    orbit.setAttribute('aria-pressed', orbiting)
+  }
+  stage.setAttribute('aria-label', living ? '陪伴，摸头或按 M 安抚，拖动光点逗猫，上方向键去高台，下方向键回地面，空格暂停或播放'
+    : climbing ? '跳高台，按右方向键跳上木台，左方向键回到地面，空格暂停或播放'
+    : chasing ? '追光，移动指针或按左右方向键放置光点，空格暂停或播放'
+      : '黑猫预览，左右拖动或按方向键旋转，空格暂停或播放' + (orbit ? '，上下拖动调整俯仰' : ''))
+  $('hint').textContent = living ? '摸摸头 · 拖光点上高台' : climbing ? '点木台跳上 · 点地面跳下' : chasing ? '移动光点，让黑猫追逐' : orbit ? '左右旋转 · 上下俯仰' : '左右拖动旋转'
+  $('status').textContent = playing ? '实时预览' : '已暂停'
+  $('playback').setAttribute('aria-label', playing ? '暂停' : '播放')
+  $('playback').title = playing ? '暂停（空格）' : '播放（空格）'
+  $('playback').querySelector('use').setAttribute('href', playing ? '#pause' : '#play')
+  $('angle').hidden = interactive
+  $('overlay').disabled = layer === 0
+  $('overlay').setAttribute('aria-pressed', overlay || layer === 0)
+  $('key').hidden = layer !== 2
+  for (const button of moodButtons) {
+    if (button.dataset.mood === 'auto') button.textContent = companion ? '专注' : '自动'
+    button.disabled = !moods[action]
+    if (!companion) button.classList.remove('current')
+    button.title = companion ? '情绪随互动变化' : button.disabled ? '在端坐、站立、走路时切换情绪' : ''
+    button.setAttribute('aria-pressed', !button.disabled && animator.mood === button.dataset.mood)
+  }
+  $('damping').disabled = climbing
+  $('tail').disabled = layer === 0
+  $('blend').disabled = layer < (orbit ? 3 : 2)
+  $('stroke').disabled = layer !== 3
+  $('tip').textContent = living
+    ? '摸摸头，或把光点拖到右边的绿垫上。点地板让它跳下来。松手后，它会自己逛逛、洗脸、找地方打盹。'
+    : climbing
+    ? '点右边的木台让猫跳上去，点左边回地面。点选后猫会留在你选的位置，重选「跳高台」可恢复自动往返。'
+    : chasing && orbit
+      ? '用 0.25× 播放，等它伸爪时点「移到身后」。也可以暂停后逐帧看肩、髋和尾尖谁先转过去。'
+    : chasing
+      ? (playing ? '在画布里移动光点。黑猫会跑近、减速、压低肩膀，连拍两下，再按住光点。光圈亮起时，爪尖碰到了光点。' : '移动光点设定目标，按播放让黑猫追逐。这个模式下，黑猫会自动转向光点。')
+      : moods[action] && layer === 3 ? '选「站立」后转到斜侧面，切换情绪看尾巴和眼睛。端坐和走路也能切换情绪，其他动作有各自的表情。' : tips[layer]
+  updateSettings()
+  draw()
+  schedule()
+}
+
+function setAngle(view, pitch = .038) {
+  elevation = pitch
+  if (orbiting) {
+    orbiting = false
+    orbit.setAttribute('aria-pressed', false)
+    schedule()
+  }
+  angle = goalAngle = view
+  mouse = [0, 0]
+  if (!playing) draw()
+}
+
+function setAction(next) {
+  // 单动作共用观察角度。预设机位只用于缩略图和暂停时从场景进入预览。
+  const living = next === 'life'
+  const scene = living || next === 'chase' || next === 'ledge'
+  const keepView = !scene && (playing || (action && !companion && action !== 'ledge' && action !== 'chase'))
+  if (scene) orbiting = false
+  drag = null
+  stage.classList.remove('petting')
+  if (companion) animator.mood = companion.savedMood
+  companion = orbit && (living || next === 'chase') ? new Companion(living, animator.mood) : null
+  if (!keepView) elevation = .038
+  if (living) {
+    animator = new Animator('sit', 0, 'calm')
+    angle = angles.life
+  } else if (next === 'ledge') {
+    ledge = new Ledge()
+    animator = new Animator('stand', 0, animator.mood)
+    poseOnLedge(0)
+  } else if (!playing) animator = new Animator(next === 'chase' ? 'stand' : next, sampleTime[next], animator.mood)
+  if (!playing || living || action === 'life' || next === 'chase' || action === 'chase' || next === 'ledge' || action === 'ledge') zoom = framing[next]
+  action = next
+  position = living ? [-.148 * width, 0] : [0, 0]
+  gait = living ? 'sit' : 'stand'
+  pace = 0
+  if (next === 'chase') setSpot(.74, -.26)
+  mouse = [0, 0]
+  goalAngle = keepView || next === 'ledge' ? angle : angles[action]
+  if (!playing) angle = goalAngle
+  sync()
+}
+
+function reset() {
+  companion = null
+  orbiting = false
+  playing = !reduce.matches
+  animator = new Animator('sit')
+  layer = 3
+  overlay = false
+  zoom = 1
+  angle = 0
+  elevation = .038
+  $('speed').value = '1'
+  for (const input of settings) input.value = input.defaultValue
+  setAction(orbit ? 'life' : 'sit')
+}
+
+// 复用同一个 GPU 上下文生成缩略图，不加载预渲染序列。
+function thumbnails() {
+  canvas.width = 216
+  canvas.height = 140
+  for (const button of actions) {
+    const name = button.dataset.action
+    const target = name === 'ledge' ? new Ledge().frame(sampleTime.ledge).p
+      : name === 'life' ? controls('sit', 0, 0, [0, 0], 0)
+      : controls(name === 'chase' ? 'walk' : name, sampleTime[name], name === 'run' ? .91 : .23, [0, 0], 0)
+    const rig = buildRig(solvePose(target), name === 'chase' ? 1.38 : angles[name], .22)
+    const [left, bottom, right, top] = rig.bounds
+    const size = min(name === 'chase' ? .86 : 1.12, 202 / (right - left), 124 / (top - bottom))
+    const x = (name === 'chase' ? 88 : 108) - (left + right) * size * .5
+    render(rig, 3, [x, 9 - bottom * size, size], 1, 2.2)
+    const image = button.querySelector('canvas')
+    image.width = canvas.width
+    image.height = canvas.height
+    const pen = image.getContext('2d')
+    pen.drawImage(canvas, 0, 0)
+    if (name === 'ledge') {
+      pen.fillStyle = '#bf8959'
+      pen.fillRect(142, 110, 65, 28)
+    }
+    if (name === 'life') {
+      pen.fillStyle = '#dc6551'
+      pen.fill(new Path2D('M160 33C137 17 150 5 160 15C171 4 184 17 160 33Z'))
+    }
+    if (name === 'chase') {
+      pen.beginPath()
+      pen.arc(177, 114, 9, 0, TAU)
+      pen.fillStyle = '#cb652c'
+      pen.fill()
+    }
+  }
+}
+
+function resize() {
+  if (!stage.clientWidth || !stage.clientHeight) return
+  if (action === 'life') {
+    const aspect = [stage.clientWidth / width, stage.clientHeight / height]
+    position = position.map((v, i) => v * aspect[i])
+  }
+  width = stage.clientWidth
+  height = stage.clientHeight
+  ratio = min(window.devicePixelRatio, 2, 1400 / max(width, height))
+  for (const c of (orbit ? [canvas, wire, ledgeCanvas] : [canvas, wire])) {
+    c.width = Math.round(width * ratio)
+    c.height = Math.round(height * ratio)
+  }
+  lines.setTransform(ratio, 0, 0, ratio, 0, 0)
+  if (action === 'life') companion.resize()
+  if (action === 'chase') {
+    position = [0, 0]
+    setSpot(.74, -.26)
+  }
+  if (animator) draw()
+}
+
+function point(event) {
+  if (action === 'ledge') return
+  if (action === 'life') return companion.point(event)
+  const box = stage.getBoundingClientRect()
+  const x = (event.clientX - box.left - stage.clientLeft) / width * 2 - 1
+  const y = 1 - (event.clientY - box.top - stage.clientTop) / height * 2
+  if (action === 'chase') {
+    setSpot(x / .68, (y + .24) / .36)
+    if (!playing) draw()
+  } else if (drag && drag.id === event.pointerId) {
+    const pitch = orbit ? clamp(drag.pitch + (event.clientY - drag.y) * 1.8 / height, -.46, .8) : .038
+    setAngle(wrap(drag.start + (event.clientX - drag.x) / width * TAU), pitch)
+  } else if (!orbiting) {
+    mouse = [clamp(x * 1.7, -1, 1), clamp((y - .27) * 1.6, -1, 1)]
+  }
+}
+
+function showGuide(compare) {
+  $('manual').hidden = compare
+  $('sheets').hidden = !compare
+  guide.classList.toggle('comparison', compare)
+  guide.setAttribute('aria-labelledby', compare ? 'sheetTitle' : 'title')
+  guide.showModal()
+  guide.scrollTop = 0
+  schedule()
+}
+
+// 直接用当前着色器重新投影标准姿态，便于和两张四视图一一核对。
+const poseButtons = [...document.querySelectorAll('[data-pose]')]
+const views = [...document.querySelectorAll('[data-view]')]
+function showSheet(name) {
+  const sit = name === 'sit'
+  $('sheet').src = (orbit ? '../motion-lab/' : '') + (sit ? 'references/seated.png' : 'references/standing.png')
+  $('sheet').alt = (sit ? '端坐' : '站立') + '的正面、斜侧、侧面和背面设定图'
+  for (const button of poseButtons) button.setAttribute('aria-pressed', button.dataset.pose === name)
+  const pose = new Animator(name).pose
+  const h = min(canvas.height, canvas.width, 600), w = h * .895
+  for (const button of views) {
+    const view = +button.dataset.view * TAU / 360
+    const f = buildRig(pose, view, 0, +$('tail').value, +$('blend').value)
+    const scale = min(h / (sit ? 128 : 136), (w - 6) / (f.bounds[2] - f.bounds[0] + 4))
+    const x = w / 2 - (f.bounds[0] + f.bounds[2]) * scale / 2
+    render(f, 3, [x, canvas.height - h * .93, scale], +$('blend').value, +$('stroke').value)
+    const copy = button.querySelector('canvas')
+    copy.width = w
+    copy.height = h
+    copy.getContext('2d').drawImage(canvas, 0, 0)
+    button.onclick = () => {
+      playing = false
+      layer = 3
+      overlay = false
+      setAction(name)
+      setAngle(view)
+      guide.close()
+    }
+  }
+  draw()
+}
+for (const button of poseButtons) button.onclick = () => showSheet(button.dataset.pose)
+$('compare').onclick = () => {
+  showGuide(true)
+  showSheet(['sit', 'wave', 'sleep', 'groom'].includes(action) ? 'sit' : 'stand')
+}
+$('help').onclick = () => showGuide(false)
+guide.onclose = schedule
+guide.onclick = e => {
+  if (e.target !== guide) return
+  const r = guide.getBoundingClientRect()
+  if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) guide.close()
+}
+document.addEventListener('visibilitychange', schedule)
+reduce.onchange = () => { if (reduce.matches) { playing = orbiting = false; sync() } }
+actions.forEach(button => button.onclick = () => setAction(button.dataset.action))
+moodButtons.forEach(button => button.onclick = () => {
+  animator.setMood(button.dataset.mood, !playing)
+  sync()
+})
+layers.forEach(button => button.onclick = () => { layer = +button.dataset.layer; sync() })
+const experiments = {
+  damping: '播放时在「端坐」和「招手」间切换。阻尼越小，爪子越容易越过目标再弹回来。',
+  tail: '打开「叠加骨骼」再调粗细。尾巴的中心线保持不变，两端的半径同时缩放。',
+  blend: orbit ? '从平涂到分层明暗，注意看下巴和腿部。表面朝向决定哪一块颜色更深。' : '从 0% 拖到 100%，看骨段如何弯成曲线，腰臀如何连成圆弧。超过 100% 后，继续加大相邻部位的融合范围。',
+  stroke: orbit ? '调到零可以看到没有描边的网格。观察爪子和领巾交叠时，深度差如何变成边线。' : '黑边沿着距离为零的线向内外展开。加宽描边不会改变关节的位置。'
+}
+settings.forEach(input => input.oninput = () => {
+  $('tip').textContent = experiments[input.id]
+  updateSettings()
+  draw()
+})
+$('resetAll').onclick = reset
+$('overlay').onclick = () => { overlay = !overlay; sync() }
+$('playback').onclick = () => { playing = !playing; sync() }
+$('next').onclick = () => { playing = false; advance(1 / 60); sync() }
+$('angle').onclick = () => setAngle(0)
+if (orbit) $('behind').onclick = () => {
+  // 和鼠标拖动共用落点与追逐逻辑。暂停时只放光点，便于从第一帧观察。
+  const [x, y] = projectPoint([0, tapPoint(paw)[1], -137], angle, chaseView)
+  const size = chaseSize()
+  setSpot((position[0] + x * size) / (width * .34), (position[1] + y * size) / spotRange())
+  draw()
+}
+if (orbit) orbit.onclick = () => {
+  orbiting = !orbiting
+  goalAngle = angle
+  mouse = [0, 0]
+  sync()
+}
+stage.onpointerdown = event => {
+  if (event.target !== stage || !event.isPrimary) return
+  if (action === 'life') {
+    stage.setPointerCapture(event.pointerId)
+    companion.point(event)
+    if (!playing) { playing = true; sync() }
+    return
+  }
+  if (action === 'ledge') {
+    const x = event.clientX - stage.getBoundingClientRect().left - width / 2
+    ledge.choose(x > shelf.left * ledgeScale())
+    playing = true
+    sync()
+    return
+  }
+  stage.setPointerCapture(event.pointerId)
+  drag = { start: angle, pitch: elevation, y: event.clientY, x: event.clientX, id: event.pointerId }
+  mouse = [0, 0]
+  point(event)
+}
+stage.onpointermove = e => { if (e.target === stage && e.isPrimary) point(e) }
+stage.onlostpointercapture = () => { drag = null }
+stage.onpointerleave = () => { mouse = [0, 0]; stage.classList.remove('petting') }
+document.onkeydown = event => {
+  if (guide.open || event.target.closest('input, select, button, a')) return
+  if (event.code === 'Space') {
+    event.preventDefault()
+    if (!event.repeat) $('playback').click()
+  }
+  if (action === 'life' && event.code === 'KeyM') {
+    companion.pet(0)
+    playing = true
+    sync()
+  }
+  if (action === 'life' && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+    event.preventDefault()
+    if (event.key === 'ArrowUp') companion.light(1, 0, true)
+    else companion.light(-.52, -.44)
+    playing = true
+    sync()
+  }
+  if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+    event.preventDefault()
+    if (action === 'life') {
+      companion.light(event.key === 'ArrowRight' ? .8 : -.8, 0)
+      playing = true
+      sync()
+    } else if (action === 'ledge') {
+      ledge.choose(event.key === 'ArrowRight')
+      playing = true
+      sync()
+    } else if (action === 'chase') setSpot(event.key === 'ArrowRight' ? .8 : -.8, 0)
+    else setAngle(wrap(angle + (event.key === 'ArrowRight' ? 1 : -1) * TAU / 24), elevation)
+  }
+}
+
+try {
+  render = makeRenderer(canvas)
+  thumbnails()
+  resize()
+  reset()
+  new ResizeObserver(resize).observe(stage)
+} catch (error) {
+  console.error(error)
+  $('error').hidden = false
+  document.querySelectorAll('main button, main input, main select').forEach(e => e.disabled = true)
+}

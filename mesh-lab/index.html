@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>黑猫网格实验室 · ArtifactFlow</title>
+  <link rel="stylesheet" href="../motion-lab/style.css">
+  <script defer src="../motion-lab/math.js"></script>
+  <script defer src="model.js"></script>
+  <script defer src="skeleton.js"></script>
+  <script defer src="../motion-lab/motion.js"></script>
+  <script defer src="activities.js"></script>
+  <script defer src="ledge.js"></script>
+  <script defer src="companion.js"></script>
+  <script defer src="renderer.js"></script>
+  <script defer src="../motion-lab/app.js"></script>
+</head>
+<body>
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="cat" viewBox="0 0 40 40">
+      <path d="M5 17Q4 8 7 4Q9 2 15 11Q20 9 25 11Q31 2 33 4Q36 8 35 17C44 33 29 36 20 36C9 36-4 32 5 17Z" fill="#292724" stroke="#1f0909" stroke-width="1.6"/>
+      <g fill="#f3eee3" stroke="none"><circle cx="12.6" cy="22" r="5.7"/><circle cx="27.4" cy="22" r="5.7"/></g>
+      <g fill="#1f1e1b" stroke="none"><circle cx="13" cy="22" r="3.9"/><circle cx="27" cy="22" r="3.9"/></g>
+    </symbol>
+    <symbol id="nodes" viewBox="0 0 24 24"><path d="m6.5 16.5 4-9m3 0 4 6.5M8 18l8-1.4"/><circle cx="5.5" cy="18.5" r="2.4"/><circle cx="12" cy="5.5" r="2.4"/><circle cx="18.5" cy="16" r="2.4"/></symbol>
+    <symbol id="reset" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2.5 7M3 5v6h6"/></symbol>
+    <symbol id="pause" viewBox="0 0 24 24"><path stroke-width="3.6" d="M8 5.5v13M16 5.5v13"/></symbol>
+    <symbol id="play" viewBox="0 0 24 24"><path d="M6 4.5v15L19 12Z" fill="currentColor"/></symbol>
+    <symbol id="turn" viewBox="0 0 24 24"><path d="M13 5C6.4 5 2 7.5 2 11s4.4 6 10 6h4m-3-3 3 3-3 3m6-13q6 4 0 8"/></symbol>
+    <symbol id="book" viewBox="0 0 24 24"><path d="M2 5q5-2 10 1 5-3 10-1v14q-5-2-10 1-5-3-10-1zM12 6v14"/></symbol>
+  </svg>
+  <header>
+    <div class="brand"><svg><use href="#cat"/></svg><span>ArtifactFlow</span></div>
+    <h1>黑猫网格实验室</h1>
+    <nav>
+      <button id="help"><svg><use href="#book"/></svg>原理手册</button>
+      <a href="../catalog.html">素材总览<svg viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11"/></svg></a>
+    </nav>
+  </header>
+  <main>
+    <section class="studio" aria-label="动作预览">
+      <div id="stage" tabindex="0" aria-label="黑猫预览，左右拖动或按方向键旋转，上下拖动调整俯仰，空格暂停或播放">
+        <div class="scene">
+          <img id="room" hidden src="room.svg" alt="">
+          <canvas id="scenery" hidden></canvas>
+          <div class="ground"></div>
+          <div id="spot"></div>
+          <canvas id="model"></canvas>
+          <canvas id="skeleton"></canvas>
+          <svg id="heart" viewBox="0 0 28 26" aria-hidden="true"><path d="M14 24C10 20 2 15 2 8a6 6 0 0 1 12-1A6 6 0 0 1 26 8c0 7-8 12-12 16Z"/></svg>
+        </div>
+        <div class="top">
+          <div>
+            <span id="status">实时预览</span>
+            <div class="key" id="key" hidden>每根骨骼对应一种颜色<br>交界处按权重混色</div>
+          </div>
+          <div class="tools">
+            <button id="compare"><svg viewBox="0 0 24 24"><rect x="2.5" y="5" width="19" height="14" rx="2"/><path d="M12 5v14M6 12h3m6 0h3"/></svg>设定对照</button>
+            <button id="overlay" aria-pressed="false"><svg><use href="#nodes"/></svg>叠加骨骼</button>
+          </div>
+        </div>
+        <div class="bottom">
+          <div class="transport">
+            <button id="playback" aria-label="暂停"><svg><use href="#pause"/></svg></button>
+            <button id="next" title="前进一帧" aria-label="前进一帧"><svg viewBox="0 0 24 24"><path d="M5 5v14l10-7z" fill="currentColor"/><path stroke-width="2.5" d="M19 5v14"/></svg></button>
+            <label class="speed">
+              <select id="speed" aria-label="播放速度">
+                <option value=".25">0.25×</option><option value=".5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option>
+              </select>
+              <svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+            </label>
+          </div>
+          <span id="hint">左右拖动旋转</span>
+          <div class="tools">
+            <button id="behind" title="把光点移到猫的身后" hidden>移到身后</button>
+            <button id="orbit" title="自动旋转视角" aria-pressed="false">转台</button>
+            <button id="angle" title="回到正面" aria-label="回到正面"><svg><use href="#turn"/></svg><span>0°</span></button>
+          </div>
+        </div>
+        <p id="error" role="alert" hidden>当前浏览器没有成功启动 WebGL2。请使用支持硬件加速的新版 Safari 或 Chrome。<a href="../base/demo.html">查看 SVG 版</a></p>
+      </div>
+      <div class="expanded" id="actions" role="group" aria-label="选择动作">
+        <button data-action="life" aria-pressed="true"><canvas></canvas>陪伴</button>
+        <button data-action="sit"><canvas></canvas>端坐</button>
+        <button data-action="stand"><canvas></canvas>站立</button>
+        <button data-action="wave"><canvas></canvas>招手</button>
+        <button data-action="stretch"><canvas></canvas>伸懒腰</button>
+        <button data-action="walk"><canvas></canvas>走路</button>
+        <button data-action="run"><canvas></canvas>奔跑</button>
+        <button data-action="sleep"><canvas></canvas>睡觉</button>
+        <button data-action="groom"><canvas></canvas>舔毛</button>
+        <button data-action="eat"><canvas></canvas>吃饭</button>
+        <button data-action="chase"><canvas></canvas>追光</button>
+        <button data-action="ledge"><canvas></canvas>跳高台</button>
+      </div>
+    </section>
+
+    <aside>
+      <h2>渲染拆解</h2>
+      <div id="layers" role="group" aria-label="选择渲染阶段">
+        <button data-layer="0">
+          <svg viewBox="0 0 32 32"><path d="m7 24 7-14m3 0 7 9M9 25l13-3"/><circle cx="6" cy="25" r="3"/><circle cx="16" cy="7" r="3"/><circle cx="25" cy="21" r="3"/></svg>
+          <span><b>三维骨骼</b>关节的位置决定姿态</span><small>01</small>
+        </button>
+        <button data-layer="1">
+          <svg viewBox="0 0 32 32"><path d="M4 10 16 3l12 7v13l-12 6-12-6ZM4 10l12 7 12-7M16 17v12M10 7l12 7v12M10 26V14l12-7"/></svg>
+          <span><b>三角网格</b>查看细分后的立体表面</span><small>02</small>
+        </button>
+        <button data-layer="2">
+          <svg viewBox="0 0 32 32"><path d="M3 16C3 3 17 0 21 6S32 10 28 20 12 32 7 26Q3 22 3 16Z"/><path d="M7.5 16C7.5 8 15 5 18 9S27 13 23 19 14 27 10 22Q7.5 20 7.5 16Z"/><path d="M12 16q0-6 5-2t-1 6q-4 1-4-4Z"/></svg>
+          <span><b>蒙皮权重</b>看每根骨骼带动哪里</span><small>03</small>
+        </button>
+        <button data-layer="3" aria-pressed="true">
+          <svg><use href="#cat"/></svg>
+          <span><b>三渲二</b>按深度描边，加上明暗和表情</span><small>04</small>
+        </button>
+      </div>
+
+      <div class="settings">
+        <div class="row">
+          <h2>参数调节</h2>
+          <button id="resetAll" title="恢复默认设置"><svg><use href="#reset"/></svg>重置</button>
+        </div>
+        <div class="mood-row">
+          <span>情绪</span>
+          <div id="moods" role="group" aria-label="情绪，陪伴和追光时随互动变化，端坐、站立和走路时可选择">
+            <button data-mood="auto" aria-pressed="true">自动</button>
+            <button data-mood="calm">放松</button>
+            <button data-mood="happy">开心</button>
+            <button data-mood="impatient">不耐烦</button>
+            <button data-mood="angry">生气</button>
+          </div>
+        </div>
+        <label for="damping">弹簧阻尼 <output for="damping"></output></label>
+        <input type="range" id="damping" min="0.35" max="1.25" step="0.05" value="0.75">
+        <label for="tail">尾巴粗细 <output for="tail"></output></label>
+        <input type="range" id="tail" min="0.4" max="1.6" step="0.05" value="1">
+        <label for="blend">明暗强度 <output for="blend"></output></label>
+        <input type="range" id="blend" min="0" max="2" step="0.05" value="1">
+        <label for="stroke">描边宽度 <output for="stroke"></output></label>
+        <input type="range" id="stroke" min="0" max="4" step="0.1" value="2">
+      </div>
+      <div class="lesson">
+        <svg viewBox="0 0 24 24"><path d="M9 17c0-4-4-4-4-9a7 7 0 0 1 14 0c0 5-4 5-4 9Zm1 4h4M12 17v-6m-2-2 2 2 2-2"/></svg>
+        <p id="tip" aria-live="polite"></p>
+      </div>
+    </aside>
+  </main>
+  <dialog aria-labelledby="title">
+    <form method="dialog"><button aria-label="关闭"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></form>
+    <section id="sheets" hidden>
+      <h2 id="sheetTitle">设定对照</h2>
+      <div class="switch" role="group" aria-label="设定姿势">
+        <button data-pose="sit">端坐</button>
+        <button data-pose="stand">站立</button>
+      </div>
+      <h3>设定图</h3>
+      <img id="sheet" width="2172" height="724" alt="黑猫四视图">
+      <h3>实时模型</h3>
+      <div id="views" role="group" aria-label="回到画布查看这个角度">
+        <button data-view="0"><canvas></canvas>正面 0°</button>
+        <button data-view="40"><canvas></canvas>斜侧 40°</button>
+        <button data-view="90"><canvas></canvas>侧面 90°</button>
+        <button data-view="180"><canvas></canvas>背面 180°</button>
+      </div>
+      <p>点选下排的猫，在画布中暂停查看该角度。</p>
+    </section>
+    <section id="manual">
+    <h2 id="title">一帧黑猫是怎么画出来的？</h2>
+    <p>选「招手」，按暂停，再依次切换四个阶段。每一层都来自同一个姿势。即使时间停住了，你仍然可以拖动它转身。</p>
+    <h3>01　先定爪子的位置，再算肘怎么弯</h3>
+    <p>打开「叠加骨骼」，用 0.25× 播放「招手」。猫先向支撑爪倾斜，另一只爪贴胸举起。想象两根长度固定的小木棒，一头连肩，一头连腕，中间的铰链就是肘。知道肩和腕的位置，再指定肘往哪边弯，就能算出肘在哪里。这叫逆向运动学（IK）。</p>
+    <p>侧面看「走路」。爪子抬起时，肩胛沿胸廓前移。肩背先起伏，头稍晚跟上。换到「奔跑」，看腰背收拢、后腿蹬出。弹簧控制动作跟随的快慢，最后一步再算关节，这样调低阻尼也不会拉长前臂。</p>
+    <h3>02　用网格塑造轮廓</h3>
+    <p>打开「三角网格」，再打开「转台」。耳朵到脸颊是同一块连续的曲面。可以把 Blender 的 Catmull–Clark 细分想成给曲面加控制点，移动少量顶点，就能改变整片弧线。导出时把细分结果切成三角形，显卡负责画出三角形覆盖的像素。</p>
+    <h3>03　骨头怎么带动皮肤？</h3>
+    <p>先把站姿记为绑定姿势。在「蒙皮权重」里，每根骨骼有自己的颜色。想象尾巴上有一个点，两根骨骼分别占它的 70% 和 30%。转动时，显卡分别算出这个点跟着两根骨骼会到哪里，再把两个位置按 7 比 3 混合。图上的颜色也按同样的比例混合。</p>
+    <h3>04　给三维表面画上插画的线</h3>
+    <p>切到「三渲二」，上下拖动看头顶或下巴。每个像素先留下离镜头最近的表面，再检查周围像素。遇到背景，或从前爪突然跳到更远的身体，就沿交界描线。调低「明暗强度」能看到更接近设定图的平涂效果。</p>
+    <p>暂停「端坐」，左右慢慢转动。为了让侧脸的大眼睛仍然圆润，头部材质会根据视角调整一对眼睛的投影。只有看得见的脸部三角形才能显示眼睛。举爪挡住脸时，眼睛也一起被挡住。</p>
+    <h3>05　先看见光点，再伸爪</h3>
+    <p>播放「端坐」，关掉「转台」，拖到侧面再选「站立」。猫会沿原来的朝向起身。切回「陪伴」等它去散步，放慢速度看它怎样转身。头和肩先转，腰和后腿接着跟上。前后爪交替落地，最后一次换脚直接接到散步的第一步。</p>
+    <p>选「追光」，用 0.25× 播放。等猫快拍到光点，点「移到身后」。眼睛和头先转，内侧后爪短暂撑地，肩胛带着前腿换步，脊柱弯成弧，髋和尾尖依次跟上。试着暂停并叠加骨骼，逐帧看肩和髋朝向的夹角先变大再缩小。接近目标后，前爪快拍两下，悬停片刻再按住，碰到光点时光圈才亮。</p>
+    <h3>06　跳上去和跳下来有什么不同？</h3>
+    <p>在「陪伴」里把光点从地板拖到右侧有爪印的绿垫上。把光点移到猫正前方的地板，再试试左侧远处。两次的起跳点、朝向和落点会跟着变。准备时可以改道，蹬地后它会先落稳再追。</p>
+    <p>选「跳高台」，按播放看自动往返。点右边的木台或左边的地面，也可以用左右方向键选落点。猫会在那里等你。再次选择「跳高台」就能恢复自动往返。</p>
+    <p>打开「叠加骨骼」，把速度调到 0.25×。上跳先蓄力，前腕先抬高，越过台沿再伸出去。下跳时先低头找地面，前爪探出去，后脚留在台上多撑一下。落地时肩先沉，髋稍后跟上。可以在第一只爪着地时暂停，逐帧看两者之间差了多久。</p>
+    <h3>07　近看三个小动作</h3>
+    <p>「睡觉」时拖到俯视，看后腿收进腹下、尾巴绕到下巴前。「舔毛」时把视角转到斜侧面，看它舔爪，再从眼角向下擦两遍。「吃饭」时换到正面，看碗沿怎样遮住下巴。碗和猫用同一份深度信息判断谁在前面。</p>
+    <p>把「奔跑」调到 0.25×，转到能看到领巾布结的一侧。落地时肩膀先沉，布结稍后回落。再看胸前的三角巾，领口固定，越靠近尖端摆幅越大。</p>
+    <h3>08　从哪儿看出它的心情？</h3>
+    <p>选「站立」，转到斜侧面，把「情绪」从「放松」切到「开心」。尾根先抬，尾尖稍晚卷起。选「不耐烦」时，尾巴会快速扫动、停顿再回扫，眼睛还是圆的。只有「生气」时，上眼睑内侧才会压低。「端坐」和「走路」也能切换情绪。</p>
+    <p>用 0.25× 看「开心」时怎样眯眼。两条弧线固定在眼角，上眼睑移动得多，下眼睑只轻轻抬起。完全闭上时，留下的弧线仍有整只眼睛的宽度。</p>
+    <h3>09　它在盯什么？</h3>
+    <p>在「陪伴」里点一下猫前方的地板。它会先盯住光点，再压低肩膀扑过去。看眼睛里那圈浅色，锁定时变窄，拍到后又慢慢变宽。着色器分别控制黑瞳的大小和位置，所以眼眶能留在原处。</p>
+    <p>按住空地来回拖，趁它抬爪时移开光点。连续扑空，它会先甩尾，接着才生气。松手让它拍到，或划过头顶哄哄它。停下来一会儿，它会自己巡视、洗脸，轮流在高台和地毯睡觉。画布获得焦点后，按 M 摸头，左右方向键逗猫，上下方向键把光点移到高台或地板。</p>
+    <p class="ref"><a href="mascot.blend" download>下载 Blender 模型</a> · <a href="../motion-lab/index.html">对比距离场版</a>。技术参考 <a href="https://github.com/brocketdesign/cat-cursor" target="_blank" rel="noreferrer">Cat Cursor ↗</a> 和 <a href="https://web.cs.ucdavis.edu/~neff/papers/CAT_MiG.pdf#page=6" target="_blank" rel="noreferrer">家猫动画论文 ↗</a>，造型来自 <a href="../base/mascot-rig.svg">ArtifactFlow 黑猫原画</a>。</p>
+    </section>
+  </dialog>
+</body>
+</html>
