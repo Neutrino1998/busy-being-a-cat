@@ -1,6 +1,8 @@
 // 高台的世界坐标以地面中央为原点。落点刷新只改变下一程，不在半空倒放。
 const shelf = { left: 18, top: 62 }
 const turnStart = .26, turnEnd = 1.08
+// 前掌触地时身体还在落点后方。肩肘折起，躯干前移，刚好抵消前掌收回的距离。
+const landingReach = land => 20 * (1 - ease(land, -.045, .112))
 const ledgeCanvas = document.getElementById('scenery')
 const ledgeScale = () => min(width / 390, (height - 76) / 224)
 
@@ -47,9 +49,9 @@ class Ledge {
   frame(elapsed = this.elapsed) {
     const up = !this.high, dir = up ? 1 : -1
     const start = up ? -109 : 85, end = up ? 85 : -109
-    const edge = up ? -61 : 58, landing = up ? 85 : -76
-    const { p, approach, u, arc, land } = this.motion(elapsed)
-    const x = start + (edge - start) * approach + (landing - edge) * u + (end - landing) * ease(land, .04, .38)
+    const edge = up ? -61 : 58
+    const { p, approach, u, arc, land, remaining } = this.motion(elapsed, [0, 0, dir * (edge - start)])
+    const x = start + (edge - start) * approach + (end - edge) * u - dir * remaining
     const y = shelf.top * (up ? u : 1 - u) + (up ? 32 : 17) * arc
     const turn = land > turnStart
       ? turningPose(p, { delta: -dir * 2.82, gaze: 0 }, clamp((land - turnStart) / (turnEnd - turnStart), 0, 1))
@@ -57,29 +59,31 @@ class Ledge {
     const facing = dir * (1.25 + .32 * approach) + turn.center
     return { x, y, facing, p: turn.p, bend: turn.bend, shadow: x < shelf.left ? 0 : shelf.top, air: arc }
   }
-  motion(elapsed = this.elapsed) {
+  motion(elapsed = this.elapsed, stride = [0, 0, 0]) {
     const up = !this.high
     const t = (elapsed ?? 0) - .72
     const u = clamp(t / this.flight, 0, 1)
     const land = t - this.flight
     const approach = ease(t, -.7, -.212)
-    const p = this.pose(up, t, u, land)
-    return { p, approach, u, arc: 4 * u * (1 - u), land }
+    const p = this.pose(up, t, u, land, stride, approach)
+    const remaining = u * landingReach(max(0, land))
+    return { p, approach, u, arc: 4 * u * (1 - u), land, remaining }
   }
-  pose(up, t, u, land) {
+  pose(up, t, u, land, stride, approach) {
     const p = controls('stand', this.clock, 0, [0, 0], 0)
     const inAir = sin(Math.PI * u)
     const load = hold(t, -.42, -.19, -.16, .02)
     const push = hold(t, -.14, .028, .055, .27)
     const reach = hold(t, -.15, .10, .29, .47)
-    const catchPaw = hold(land, -.068, .06, .08, .29)
-    const catchHip = hold(land, .02, .145, .17, .34)
-    const run = (this.stride ?? 1) * hold(t, -.71, -.57, -.36, -.21)
+    const catchPaw = hold(land, -.028, .082, .094, .31)
+    const catchHip = hold(land, .067, .191, .205, .34)
+    const amount = ease(Math.hypot(...stride), 0, 32)
+    const run = amount * hold(t, -.71, -.57, -.36, -.21)
     const alert = hold(t, -.72, -.51, -.18, .15)
     const stretch = up ? 1 : -1
     const bend = 5 * load + 3.5 * catchHip
     p.hip = [0, 40.5 - 11 * load - 9 * catchHip + 6 * push - stretch * 8 * inAir, -21 - 7 * inAir + bend]
-    p.chest = [0, 41 - 9 * load - 12 * catchPaw + stretch * (9 * push + 8 * inAir), 19 + 6 * inAir + 3 * catchPaw]
+    p.chest = [0, 41 - 9 * load - 12 * catchPaw + stretch * (9 * push + 8 * inAir), 19 + 6 * inAir + 4.5 * catchPaw]
     p.spine = [bend - 3 * inAir]
     const dive = hold(t, -.4, -.18, .45, .73)
     p.head = add(p.chest, [0, 38.3 - 9 * run - (up ? 12 : 19) * dive,
@@ -90,19 +94,25 @@ class Ledge {
     p.ears = [push, .72 * push + .6 * catchPaw]
     p.cloth = [2.7 * inAir - 3 * catchPaw, -11 * inAir]
     p.travel = [max(run, dive)]
+    // 对角换步。脚掌从原站位迈到起跳点，扣掉身体已经走过的距离，退步同理。
+    const stepTo = (leg, side, length) => {
+      const start = side < 0 ? -.70 : -.49
+      const step = ease(t, start, start + .278)
+      const v = add(leg[1], scaleBy(stride, step - approach))
+      v[1] = length * (1 - unit(leg.at(-1))[1]) + 8 * amount * sin(Math.PI * step)
+      return v
+    }
+    const extend = ease(land, -.26, -.115) * landingReach(land)
+    const rear = hold(land, -.32, -.15, -.02, .125)
     for (const side of [-1, 1]) {
       const fore = side < 0 ? p.foreL : p.foreR
       const hind = side < 0 ? p.hindL : p.hindR
-      const f = stride((t + .71) * 2.25, side, true, up)
-      const h = stride((t + .71) * 2.25, side, false, up)
-      const pad = mix(fore[1], f.point, run)
-      const toe = mix(hind[1], h.point, run)
+      const pad = stepTo(fore, side, frontPawLength)
+      const toe = stepTo(hind, -side, hindPawLength)
       const lead = hold(t, -.135 + side * .018, .02, .11, .35)
-      const extend = hold(land, -.26, -.095, -.035, .095)
-      const rear = hold(land, -.32, -.15, -.02, .15)
       // 先伸前掌，后脚最后离地。前掌先着地，肩和髋分两次吸收冲击。
       fore[1] = add(pad, [0, (up ? 19 : 6) * lead + (up ? 10 : 1) * reach + (up ? 11 : 0) * hold(t, -.07, .04, .11, .21),
-      (up ? 21 * ease(t, .045, .17) : 14) * lead + 20 * reach + 16 * extend + side * 3 * inAir])
+      (up ? 21 * ease(t, .045, .17) : 14) * lead + 20 * reach + extend + side * 3 * inAir])
       fore[0] = add(p.chest, [side * 10, -3 + lead * 4, .37 * (fore[1][2] - p.chest[2])])
       fore[2] = mix(fore[2], [side, -3, 4], lead)
       hind[0] = add(p.hip, [side * 12, -1, 0])

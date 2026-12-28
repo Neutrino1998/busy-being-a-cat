@@ -15,6 +15,7 @@ class Companion {
     this.effort = 0
     this.charge = 0
     this.focus = 0
+    this.steps = {}
     this.lash = 0
     this.beat = 0
     this.shoulderSpeed = this.bend = this.trail = 0
@@ -259,7 +260,6 @@ class Companion {
       this.jump = new Ledge()
       this.jump.high = this.high
       this.jump.route = route
-      this.jump.stride = ease(distance, 2, 36)
       this.jump.side = sin(route.facing) * cos(route.facing) > .05 ? 1 : -1
       this.jump.elapsed = 0
       this.jump.clock = animator.time
@@ -296,15 +296,20 @@ class Companion {
       route.facing += wrap(aim.facing - route.facing) * t
       route.edge += (aim.edge - route.edge) * t
     }
-    const { p, approach, u, arc, land } = jump.motion()
     const { launch, end, facing, edge } = jump.route
+    const size = chaseSize()
+    const [dx, dy] = difference(launch, jump.start)
+    const stride = yaw([dx * width / size, 0, -dy * height / (size * sin(chaseView))], -facing)
+    const { p, approach, u, arc, land, remaining } = jump.motion(jump.elapsed, stride)
     const [x, y] = mix(mix(jump.start, launch, approach), end, u)
-    position = [x * width, y * height + arc * chaseSize() * (this.high ? 17 : 32)]
+    // 沿实际扑跳方向留出落地缓冲，正面、侧面和斜向使用同一个爪垫落点。
+    const groundY = y * height + remaining * cos(facing) * sin(chaseView) * size
+    position = [x * width - remaining * sin(facing) * size, groundY + arc * size * (this.high ? 17 : 32)]
     angle = jump.angle + wrap(facing - jump.angle) * ease(jump.elapsed, 0, .4)
     const above = this.high ? 1 - u : u
     const level = above > 1 - edge ? 1 : 0
     this.flight = {
-      shadowY: height * (y + (level - above) * (deck.top - deck.depth)),
+      shadowY: groundY + height * (level - above) * (deck.top - deck.depth),
       opacity: (1 - .94 * arc) * ease(Math.abs(above - (1 - edge)), 0, .17)
     }
     if (this.state === 'play') {
@@ -380,6 +385,42 @@ class Companion {
     p.tail = p.tail.map((v, i) => around(p.hip, v, -bend - this.trail * i / (p.tail.length - 1)))
   }
 
+  // 把上一帧的支撑点变换到现在的身体坐标。只修正显示的骨链，弹簧仍追踪自由步态。
+  plantFeet(previous, start, before) {
+    const p = animator.pose
+    const size = chaseSize()
+    const shift = [(start[0] - position[0]) / size, 0, (position[1] - start[1]) / (size * sin(chaseView))]
+    for (const key of ['foreL', 'foreR', 'hindL', 'hindR']) {
+      const front = key.startsWith('fore')
+      const side = key.endsWith('L') ? -1 : 1
+      // 抬爪准备结束后，主动拍击的爪子由光点控制。
+      if (front && side === paw && gait === 'tap' && !animator.previous) continue
+      const leg = p[key], pad = leg.at(-1), last = previous[key].at(-1)
+      const step = this.steps[key]
+      const t = step ? (this.clock - step.start) / (front ? .075 : .1) : 1
+      let offset
+      if (t < 1) {
+        offset = scaleBy(step.offset, 1 - smooth(t))
+        offset[1] = min(front ? 5 : 3.5, Math.hypot(...step.offset) * .5) * sin(Math.PI * t)
+      } else {
+        const height = max(last[1], pad[1])
+        if (height >= 10) continue
+        const anchor = yaw(add(yaw(last, before), shift), -angle)
+        offset = scaleBy(difference(anchor, pad), 1 - ease(height, 6.6, 10))
+        offset[1] = 0
+        // 超出一掌就换支点。拍光点时左右脚错开收回身下，避免起身时突然弹回。
+        const settling = gait === 'tap' && animator.elapsed > (side < 0 ? .24 : .38)
+        const limit = settling ? 3 : front ? 9 : 13
+        if (Math.hypot(...offset) > limit) this.steps[key] = { start: this.clock, offset }
+      }
+      const pole = front ? yaw([side * .08, -.24, -1], p.bend) : yaw([side * .07, -.18, 1], -p.bend)
+      const root = add(leg[0], scaleBy(offset, front ? .28 : .12))
+      const tip = add(leg[2], offset)
+      p[key] = jointChain(root, tip, pole, front ? frontSegments : hindSegments)
+        .concat(leg.slice(3).map(v => add(v, offset)))
+    }
+  }
+
   // 移动目标且确实没拍中才积累挫败感。测爪垫的三维距离，不用屏幕重叠代替接触。
   play(dt) {
     const moved = this.previousSpot ? Math.hypot(...difference(spot, this.previousSpot)) / chaseSize() : 0
@@ -416,17 +457,17 @@ class Companion {
     animator.step(dt, gait, [0, 0], clamp(focus.spin / 8, -1, 1), +$('damping').value, focus, this)
     this.pivot(animator.pose)
     if (focus.plant && !this.high) {
-      // 用支撑后掌在地面上的位移反推身体平移，换步后平滑交还给奔跑路径。
+      // 只用本帧的支撑后掌算旋转带来的平移，避免再把上一帧的 IK 修正加到身体上。
       const leg = focus.plant > 0 ? 'hindR' : 'hindL'
-      const oldFoot = yaw(previous[leg].at(-1), before)
-      const foot = yaw(animator.pose[leg].at(-1), angle)
-      const [dx, , dz] = difference(oldFoot, foot)
+      const pad = animator.pose[leg].at(-1)
+      const [dx, , dz] = difference(yaw(pad, before), yaw(pad, angle))
       const size = chaseSize()
       const fixed = add(start, scaleBy([dx, -dz * sin(chaseView)], size))
       // 在画布边缘缩小向外的步幅，留出回头的空间。
       const room = dx * start[0] > 0 ? ease((width / 2 - Math.abs(start[0])) / size, 88, 108) : 1
       position = mix(position, fixed, Math.abs(focus.plant) * room * (1 - clamp(previous.seated[0], 0, 1)))
     }
+    this.plantFeet(previous, start, before)
     this.hit = touchingLight()
     if (this.hit) {
       this.caught = this.clock

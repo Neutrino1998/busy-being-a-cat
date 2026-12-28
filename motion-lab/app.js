@@ -48,6 +48,12 @@ function setSpot(x, y) {
   const tip = tapPoint(paw)
   const offset = projectPoint(tip, approach - Math.atan2(tip[0], tip[2]), chaseView)
   landing = spot.map((coord, i) => coord - offset[i] * chaseSize())
+  // 光点钻到肚子下方时，沿当前朝向退出一臂的距离。靠墙时仍从侧面接近。
+  if (companion && !companion.high && Math.hypot(dx, dz) < 28) {
+    const forward = projectPoint(tip, angle, chaseView)
+    const retreat = spot.map((coord, i) => coord - forward[i] * chaseSize())
+    if (Math.abs(retreat[0]) + 72 * chaseSize() < width / 2) landing = retreat
+  }
   showSpot()
 }
 
@@ -83,18 +89,23 @@ function chaseTarget() {
   const [px, , pz] = tapPoint(paw)
   // 身体沿路径转向，快到落点时把出爪的一侧送到前面。视线独立跟踪目标。
   const route = clamp(wrap(path - heading), -1, 1)
-  const facing = heading + route * (1 - close) - Math.atan2(px, pz) * close
-  return { facing, range, heading, gap, close, path }
+  let facing = heading + route * (1 - close) - Math.atan2(px, pz) * close
+  // 后退时用落脚位置到光点的方向确定朝向，避免为了看脚下反身跑一圈。
+  const backwards = cos(path - angle) < -.25
+  if (companion && !companion.high && backwards && gap > 1 && range < 78) {
+    const stance = Math.atan2(dx - x, dz - z) - Math.atan2(px, pz)
+    facing += wrap(stance - facing) * (1 - ease(range, 58, 78))
+  }
+  return { facing, range, heading, gap, close, backwards }
 }
 
 function chase(dt, body) {
-  const { facing, range, heading, gap, close, path } = chaseTarget()
+  const { facing, range, heading, gap, close, backwards } = chaseTarget()
   goalAngle = facing
   const turn = wrap(goalAngle - angle), bearing = wrap(heading - angle)
   const steering = body ? body.steer(turn, bearing, range, dt) : { spin: clamp(turn * 17, -13, 13), bearing, plant: 0, bend: 0 }
   const { spin, plant, bend } = steering
   const aligned = 1 - ease(Math.abs(turn - bend), .45, 1.64)
-  const backwards = cos(path - angle) < -.25
   const desired = min(gap * 11, backwards ? 85 : 368) * aligned
   pace += (desired - pace) * (1 - Math.exp(-dt * 23))
   const fraction = min(1, pace * dt / max(.001, gap))

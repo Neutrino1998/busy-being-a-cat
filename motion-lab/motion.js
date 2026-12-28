@@ -5,6 +5,7 @@ const cycle = p => p - Math.floor(p)
 
 // 控制轨迹和反解骨架共用相同的尺寸。
 const neckLength = 35, frontPawLength = 6, hindPawLength = 5.8
+const frontSegments = [17.2, 19.4], hindSegments = [16.3, 17.5]
 const sleepingHipYaw = 1.52
 
 // 支撑期以恒速把脚送向身后，摆动期先折腕再蹬伸。前后掌的着地时刻错开。
@@ -49,7 +50,7 @@ const unit = v => scaleBy(v, 1 / max(.00001, Math.hypot(...v)))
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 
 // 两个定长骨段的交点在一个圆上。余弦定理求圆心，弯曲方向决定肘或膝在哪一侧。
-function jointChain(root, tip, bend, upper, lower) {
+function jointChain(root, tip, bend, [upper, lower]) {
   const delta = difference(tip, root)
   const axis = unit(delta)
   const distance = clamp(Math.hypot(...delta), Math.abs(upper - lower) + .1, upper + lower - .12)
@@ -73,13 +74,13 @@ function solvePose(control) {
     const [shoulder, wrist, paw] = control[front]
     const up = side > 0 ? clamp(p.lift[0], 0, 1) : 0
     const pole = mix([side * (.08 + .16 * p.seated[0]), -.24, -1], [.1, -1, .22], up)
-    p[front] = jointChain(shoulder, wrist, pole, 17.2, 19.4)
+    p[front] = jointChain(shoulder, wrist, pole, frontSegments)
     p[front].push(add(wrist, scaleBy(unit(paw), frontPawLength)))
     const [thigh, ankle, heel, toe] = control[back]
     const hock = add(ankle, scaleBy(unit(heel), 12))
     // 坐下时膝向前，跗部贴地向后。蜷睡时两膝随骨盆一起转向。
     const knee = yaw([side * .07, -.18, 1], sleepingHipYaw * p.rest[0])
-    p[back] = jointChain(thigh, hock, knee, 16.3, 17.5)
+    p[back] = jointChain(thigh, hock, knee, hindSegments)
     p[back].push(ankle, add(ankle, scaleBy(unit(toe), hindPawLength)))
   }
   return p
@@ -253,14 +254,19 @@ function trackLight(pose, focus, tap, time) {
   const dip = 1 - ease(range, 52, 185)
   const braceSide = (tap ? raised : 0) * paw
   const heightBefore = pose.chest[1]
-  const chest = add(pose.chest, [5 * pivot - 4 * braceSide, -8 * crouch - 6 * strike - 5 * Math.abs(pivot), 3 * strike])
+  const load = Math.abs(plant)
+  const chest = add(pose.chest, [5 * pivot - 4 * braceSide, -8 * crouch - 6 * strike - 5 * Math.abs(pivot), 3 * strike - 2 * load])
   const lift = 23 - 4 * crouch - 2 * strike + (tap ? 4 * peek : 0)
   const forward = Math.sqrt(neckLength ** 2 - lift ** 2)
   pose.head = add(chest, [forward * sin(.52 * watch), lift, forward * cos(.52 * watch)])
   pose.chest = chest
   // 蓄力时坐回后脚，出爪时骨盆往前上方送。髋关节随骨盆走，后掌仍是支点。
   const push = strike - .5 * (tap ? raised : 0)
-  const shift = [(9 - 5 * Math.abs(plant)) * pivot + 2.4 * paw * push, -3 * crouch + 3.6 * push, 3 * Math.abs(pivot) + 5 * push]
+  const shift = [
+    (9 - 5 * load) * pivot + 2.4 * paw * push,
+    -3 * crouch + 3.6 * push - 5 * load,
+    3 * Math.abs(pivot) + 5 * push - 5 * load
+  ]
   pose.hip = add(pose.hip, shift)
   pose.travel = [1]
   pose.angles = [.87 * watch, .09 + .265 * dip + .08 * strike, -.24 * pivot + (tap ? .2 * peek * paw : 0)]
@@ -281,16 +287,15 @@ function trackLight(pose, focus, tap, time) {
       leg[1] = mix(leg[1], [side * 13, 6.4, 27], step)
       leg[2] = mix(leg[2], [side, -.85, 4], step)
     }
-    const load = leg[0][1] - heightBefore
-    leg[0] = add(chest, [side * 10, (tap ? -3 : load) - side * 3 * pivot,
+    const offsetY = leg[0][1] - heightBefore
+    leg[0] = add(chest, [side * 10, (tap ? -3 : offsetY) - side * 3 * pivot,
     clamp((leg[1][2] - chest[2]) * .39 - side * 6 * swivel, -10, 14)])
     const rear = side < 0 ? pose.hindL : pose.hindR
-    rear[0] = add(rear[0], [shift[0], shift[1], 3 * side * swivel + 5 * push])
+    rear[0] = add(rear[0], [shift[0], shift[1], 3 * side * swivel + shift[2]])
     rear[1][0] += 13 * pivot
     if (plant * side > 0) {
-      const weight = Math.abs(plant)
-      rear[1] = mix(rear[1], [side * 15, 6.45, -31], weight)
-      rear[3] = mix(rear[3], [0, -.6, 7], weight)
+      rear[1] = mix(rear[1], [side * 15, 6.45, -31], load)
+      rear[3] = mix(rear[3], [0, -.6, 7], load)
     }
     leg[1][0] -= 5 * pivot
   }
@@ -408,12 +413,12 @@ class Animator {
     }
     // 急转由后脚支撑，两只前爪稍微错开跳起，避免贴地扫过半圈。
     if (focus && action !== 'tap') {
-      const turnLift = ease(Math.abs(focus.spin), 5, 12)
+      const load = Math.abs(focus.plant)
+      const lift = ease(Math.abs(focus.spin), 3, 10)
       const inside = focus.spin > 0 ? goal.foreR : goal.foreL
       const outside = focus.spin > 0 ? goal.foreL : goal.foreR
-      const load = Math.abs(focus.plant), arc = ease(Math.abs(focus.bend), 0, .32)
-      inside[1][1] += (4 + arc * (7 * load - 4)) * turnLift
-      outside[1][1] += 6 * (1 - arc * load) * turnLift
+      inside[1][1] += 5 * lift + 5 * load
+      outside[1][1] += 6 * lift + 2 * load
     }
     for (const key in goal) {
       const speed = focus && key === 'angles' ? 35 : frequencies[key] || (focus || action === 'run' ? 54 : 38)
