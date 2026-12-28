@@ -1,32 +1,34 @@
 // 生活动作沿用站姿、坐姿的关节和 IK。目标中保留一段静止，让下一次小动作有起点。
 activities.sleep = time => {
   const p = controls('sit', time, 0, [0, 0], 0)
-  const t = time % 7.4
   const breath = sin(2.1 * time)
   const curl = ease(time, .12, 1.22)
   const settle = ease(time, .28, 1.36)
-  const stir = hold(t, 4.41, 4.64, 5.05, 5.21)
   // 臀部横卧，胸口回向前掌。面颊枕在并拢的前爪上，尾尖围到鼻子前。
-  const hip = [-16, 20.9, -7], chest = [13, 21.4 + breath * .75, 1]
+  const sink = ease(time, .84, 1.54)
+  const hip = [-18 - 2 * sink, 19.5 - 3.6 * sink, -7]
+  const chest = [14, 20 - 3.1 * sink + breath * .38, 1]
   p.hip = mix(p.hip, hip, curl)
   p.chest = mix(p.chest, chest, curl)
-  p.head = mix(p.head, [7, 27.3 + .65 * breath + 2.5 * stir, 19], settle)
-  p.angles = [-.89 * settle, .28 * settle + .06 * stir, -.32 * settle]
+  p.head = mix(p.head, [12, 27 - 1.7 * sink + .32 * breath, 25], settle)
+  p.angles = [-.89 * settle, .28 * settle, -.32 * settle]
   p.rest = [curl]
-  p.squint = [ease(time, .92, 1.085) - .89 * stir]
-  p.ears = [.92 * hold(t, 4.24, 4.31, 4.36, 4.58), .47 * hold(t, 4.51, 4.57, 4.61, 4.75)]
-  // 臀部先侧转，尾根贴着骨盆，尾尖最后收进下巴下面。
-  p.tail = [add(hip, [-8, -2, -2]), [-34, 13, -6], [-34, 9, 10], [-22, 8.5, 19],
-    [-10, 7.5, 28], [5 + 2 * stir, 8.4 + 2 * stir, 33]]
+  // 睡着后一直闭眼。两耳和尾尖各自计时，轻拍时只有最末两节离地。
+  p.squint = [ease(time, .92, 1.085)]
+  p.ears = [.74 * hold(time % 13.8, 4.24, 4.32, 4.36, 4.57), .55 * hold(time % 10.9, 9.48, 9.56, 9.61, 9.82)]
+  const t = time % 17.8
+  const tap = hold(t, 6.6, 6.96, 7.01, 7.18) - .18 * hold(t, 7.1, 7.18, 7.22, 7.46)
+  p.tail = [add(hip, [-8, -2, -2]), [-36, 11, -6], [-36, 7.1, 10], [-24, 6.8, 21],
+    [-9, 6.65 + 1.4 * tap, 32 + 1.6 * tap], [8 - 4 * tap, 7.6 + 5.8 * tap, 37 + 4.5 * tap]]
     .map((v, i) => mix(p.tail[i], v, ease(time, .12 + .07 * i, 1.12 + .07 * i)))
   for (const side of [-1, 1]) {
     const fore = side < 0 ? p.foreL : p.foreR
     const hind = side < 0 ? p.hindL : p.hindR
-    fore[0] = mix(fore[0], [10 + side * 7, 24, 6], curl)
-    fore[1] = mix(fore[1], [10 + side * 6, 6.5, 19 - side * 2], ease(time, 0, .81))
+    fore[0] = mix(fore[0], [11 + side * 7, chest[1] + 4.8, 10], curl)
+    fore[1] = mix(fore[1], [12 + side * 6, 6.5, 22 - side * 2], ease(time, 0, .81))
     fore[2] = mix(fore[2], [-4, -.25, 4], curl)
     const hipOffset = yaw([side * 9.5, -1, 0], sleepingHipYaw)
-    const ankleOffset = yaw([side * 9.2 - 7, -13.7, 13.5], sleepingHipYaw)
+    const ankleOffset = yaw([side * 9.2 - 7, 7.2 - hip[1], 13.5], sleepingHipYaw)
     hind[0] = mix(hind[0], add(hip, hipOffset), curl)
     hind[1] = mix(hind[1], add(hip, ankleOffset), curl)
     hind[2] = mix(hind[2], yaw([0, 1, -12], sleepingHipYaw), curl)

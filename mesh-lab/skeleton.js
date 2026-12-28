@@ -62,11 +62,11 @@ function skeleton(p, thickness = 1) {
     // 坐下时骨盆段接近直立，大腿和折回的后掌藏在臀侧。
     center[1] += sitting * [-3.5, -1.9, -1, -.4, -.2, 0][i]
     center[2] += sitting * [.8, -1, -1.3, -.9, -.3, 0][i]
-    return add(center, scaleBy([1.8 * curled + bow, p.spine[0] + 1.6 * curled, -6.4 * curled], 4 * t * (1 - t)))
+    return add(center, scaleBy([1.8 * curled + bow, p.spine[0] - .55 * curled, -6.4 * curled], 4 * t * (1 - t)))
   })
   const chest = chain('Spine', null, back, yaw(basis[0], 1.46 * curled), i => [
-    1 + sitting * [.53, .72, .58, .32, .14][i] + .31 * curled,
-    1 + sitting * [.12, .21, .16, .02, -.04][i] - .1 * curled
+    1 + sitting * [.53, .72, .58, .32, .14][i] + .35 * curled,
+    1 + sitting * [.12, .21, .16, .02, -.04][i] - [.18, .09, .15, .23, .26][i] * curled
   ])
   const nape = add(mix(p.chest, p.head, .5), [0, 2 * moving, -4 * moving])
   chain('Neck', chest, [p.chest, nape, p.head], basis[0])
@@ -102,16 +102,22 @@ function skeleton(p, thickness = 1) {
   const collar = mix(p.chest, p.head, .48)
   collar[1] = (p.head[1] - 19.9 + 2 * p.bow[0]) * (1 - moving) + (collar[1] - 3) * moving
   collar[2] += seat * 2.3
-// 蜷睡时颈部前倾，围脖贴着肩头立起，布结顺势垂在肩膀外侧。
-  const neck = mix(collar, add(p.chest, [-.6, 4.25, -3.2]), smooth(curled))
+  // 蜷睡时领口沿颈骨套在下颌后方。由头部横轴确定左右，布结始终在同一侧。
   const lean = (.26 + .3 * moving) * Math.atan2(p.head[2] - p.chest[2], p.head[1] - p.chest[1])
-  const tiltCloth = lean + (1.26 - lean) * smooth(curled)
-  const cloth = basis.map(v => yaw(pitch(v, tiltCloth), pan * .26 + .74 * bend - .14 * curled))
-  rigid('Scarf', 'Neck0', neck, cloth.map(v => scaleBy(v, 1 + .10 * curled)), 6)
-  const anchor = yaw([16 + 5.6 * curled, 0, 3], 2.16 * smooth(curled))
-  const knot = add(neck, orient(cloth, anchor))
-  rigid('Knot', 'Scarf', knot, basis.map(v => orient(cloth,
-    yaw(roll(v, .068 * p.cloth[0] + .54 * p.lift[0]), -.05 * p.cloth[1] + .63 * p.lift[0] + 3.55 * smooth(curled)))), 5)
+  const cloth = basis.map(v => yaw(pitch(v, lean), pan * .26 + .74 * bend))
+  const neck = unit(difference(p.head, p.chest))
+  const fold = smooth(curled)
+  const axis = unit(mix(cloth[1], neck, fold))
+  const side = mix(cloth[0], unit(face[0]), .47 * fold)
+  const front = unit(cross(side, axis))
+  const right = cross(axis, front)
+  const band = [right, axis, front]
+  const center = mix(collar, add(p.head, scaleBy(neck, -22 * headScale)), fold)
+  rigid('Scarf', 'Neck0', center, band.map(v => scaleBy(v, 1 + .065 * fold)), 6)
+  const knot = add(center, orient(band, [16 + 3.7 * fold, 0, 3 - 3 * fold]))
+  const swing = .068 * p.cloth[0] + .54 * p.lift[0] - .24 * fold
+  const sweep = -.05 * p.cloth[1] + .63 * p.lift[0] - .22 * fold
+  rigid('Knot', 'Scarf', knot, basis.map(v => orient(band, yaw(roll(v, swing), sweep))), 5)
 
   return all
 }

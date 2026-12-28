@@ -21,7 +21,7 @@ function buildRig(p, angle, time, thickness = 1, blend = 1, elevation = .038) {
   const open = 1 - max(blink * (1 - ease(alert, 0, .25)) * (1 - ease(p.expression[1], .05, .5)), clamp(p.squint[0], 0, 1))
   return {
     skin: palette(CAT.bind, rig), view: basis.map(project), axes: rig.Head.axes.map(v => project(unit(v))),
-    head, headScale: Math.hypot(...rig.Head.axes[0]), bones, bounds,
+    contact: ease(p.rest[0], .03, .24), head, headScale: Math.hypot(...rig.Head.axes[0]), bones, bounds,
     flutter: clamp(.056 * p.cloth[0] - .009 * p.cloth[1], -.09, .56), props: [p.dish[0], p.tongue[0]], pupils: [...p.pupils, open], expression: p.expression, seated: p.seated[0]
   }
 }
@@ -36,7 +36,7 @@ uniform mat4 skin[${CAT.bind.length}];
 uniform mat3 view;
 uniform vec3 camera;
 uniform vec2 size, props;
-uniform float flutter;
+uniform float flutter, contact;
 out vec3 N, local, influence;
 out vec2 info;
 vec3 tint(float id) {
@@ -71,7 +71,12 @@ void main(){
       return;
     }
   }
-  vec3 p=view*(m*vec4(v,1.)).xyz;
+  vec3 world=(m*vec4(v,1.)).xyz;
+  // 卧下承重时只压平贴地的软组织，地面约束在模型空间生效，与观察角度无关。
+  float softness=surface.x==1.?9.:4.5;
+  float pressure=contact*(1.-smoothstep(.5,softness,world.y));
+  world.y=mix(world.y,.22,pressure);
+  vec3 p=view*world;
   gl_Position=vec4((p.xy*camera.z+camera.xy)*2./size-1.,-p.z/200.,1.);
   N=view*transpose(inverse(mat3(m)))*n;
   local=position;
@@ -333,6 +338,7 @@ function makeRenderer(canvas) {
     gl.uniform2f(mesh.size, w, h)
     gl.uniform2fv(mesh.props, frame.props)
     gl.uniform1f(mesh.flutter, frame.flutter)
+    gl.uniform1f(mesh.contact, frame.contact)
     gl.uniform1i(mesh.layer, layer)
     gl.uniform1f(mesh.shading, shading)
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, triangles)
