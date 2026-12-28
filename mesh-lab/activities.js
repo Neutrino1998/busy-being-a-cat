@@ -236,10 +236,10 @@ activities.rub = time => {
 }
 
 // 以趾垫为支点抬腕、提踵，再由 IK 解出逐渐伸直的肘和膝。
-function riseOnToes(leg, length, amount) {
+function riseOnToes(leg, length, amount, rotation = .36) {
   const pad = leg.at(-1)
   const from = scaleBy(unit(pad), length)
-  const to = pitch(from, .36 * amount)
+  const to = pitch(from, rotation * amount)
   leg[1] = add(leg[1], difference(from, to))
   leg[leg.length - 1] = to
 }
@@ -276,12 +276,13 @@ function stretchPose(t, full, look = [0, 0]) {
   const bow = full ? hold(t, 2.09, 3.77, 4.77, 6.14) : 0
   const press = full ? hold(t, 3.51, 4.07, 4.36, 4.81) : 0
   // 胸廓和骨盆上提时让肩关节、髋关节在身体内滑动，保持四肢的可达距离。
-  const support = 10.35 * arch * arch
+  // 后腿一次蹬起，前爪伸出时维持提踵。背峰靠近髋部，压胸时沿同一条曲线舒展。
   const balance = 3 * (left.load - right.load)
-  const raised = full ? hold(t, 1.94, 2.84, 5.15, 6.24) : 0
-  p.hip = [-.33 * balance, 40.5 + 6 * hips + support + 4.5 * raised, -21 + hips - 4 * bow - 2 * gather]
+  const support = 6.2 * arch
+  const crest = full ? hold(t, .74, 1.55, 2.08, 3.84) : arch
+  p.hip = [-.33 * balance, 40.5 + 10.6 * hips + 10.5 * crest, -21 - 4 * hips - 2 * gather + bow]
   p.chest = [balance, 41 + 5 * lift + support - 17 * bow - 1.4 * press, 19 - 2 * lift + 3 * bow - 8 * gather]
-  p.spine[0] = 11.8 * arch - 3.8 * bow - .4 * press
+  p.spine[0] = 6.6 * arch - 3.8 * bow - .4 * press
   p.arch[0] = reach
   p.bow[0] = bow
   // 下巴先探出，胸口在两爪之间沉下。收爪前先抬眼，再带起头颈。
@@ -306,9 +307,13 @@ function stretchPose(t, full, look = [0, 0]) {
     const fore = side < 0 ? p.foreL : p.foreR
     const hind = side < 0 ? p.hindL : p.hindR
     riseOnToes(fore, frontPawLength, lift)
-    riseOnToes(hind, hindPawLength, hips)
-    hind[0] = add(p.hip, [side * (12.5 + 2 * hips), 2 * arch * arch - support - 2 * raised, -11 * hips + 4 * bow])
+    riseOnToes(hind, hindPawLength, hips, .58)
     hind[2] = mix(hind[2], [0, 12, 1.35], hips)
+    // 从固定的趾垫反推跗关节。膝盖留一点弯度，左右脚各自对准髋关节。
+    const hock = add(hind[1], scaleBy(unit(hind[2]), 12))
+    const extend = hindSegments[0] + hindSegments[1] - 3.1 + 1.6 * arch
+    hind[0] = mix(add(p.hip, [side * 12.5, 0, 0]),
+      [side * 14, hock[1] + extend, hock[2] + 2.4 + 2 * bow], hips)
 
     const step = side < 0 ? left : right
     fore[1] = mix(fore[1], [side * 9, 6.45, 60 + 1.45 * side], step.reach)
@@ -454,7 +459,7 @@ activities.eat = time => {
 }
 
 // 肩和髋各走一条完整的弧。脚掌在支撑期间固定在地面上，摆动时跨到下一次支撑的位置。
-function turningPose(control, { delta, gaze }, t) {
+function turningPose(control, { delta, gaze, pads }, t) {
   const count = Math.ceil(Math.abs(delta) / 1.15)
   const phaseLag = .13, swing = .425
   const facing = (time, front) => delta * ease(time, front ? 0 : phaseLag, front ? 1 - phaseLag : 1)
@@ -462,7 +467,8 @@ function turningPose(control, { delta, gaze }, t) {
   const center = (shoulder + pelvis) * .5, bend = (shoulder - pelvis) * .5
   const load = sin(Math.PI * t) ** 2 * min(1, Math.abs(delta))
   const target = 1.05 * Math.tanh((delta - shoulder + control.angles[0] * ease(t, .06, .4)) / 1.05)
-  const lead = gaze + (target - gaze) * ease(t, 0, .25)
+  // 追光起身时，视线已经锁在光点上，换脚只带动肩髋。
+  const lead = pads ? control.angles[0] : gaze + (target - gaze) * ease(t, 0, .25)
   const p = { ...control }
   p.chest = yaw(control.chest, .81 * bend)
   p.hip = yaw(control.hip, -.64 * bend)
@@ -472,8 +478,8 @@ function turningPose(control, { delta, gaze }, t) {
   const stretch = load * (1 - control.travel[0])
   const neck = add(difference(control.head, control.chest), [0, -3 * stretch, 8 * stretch])
   p.head = add(p.chest, yaw(neck, bend + .58 * (lead - control.angles[0])))
-  p.angles = [lead + bend, control.angles[1] + .07 * load, control.angles[2] - .09 * lead * ease(t, 0, .2) - .26 * bend]
-  p.pupils = [lead * 1.7, control.pupils[1] - .45 * load]
+  p.angles = [lead + bend, control.angles[1] + .07 * load, control.angles[2] - .09 * lead * (pads ? load : ease(t, 0, .2)) - .26 * bend]
+  if (!pads) p.pupils = [lead * 1.7, control.pupils[1] - .45 * load]
   p.tail = control.tail.map((point, i) =>
     add(p.hip, yaw(difference(point, control.hip), -bend * (1 + .23 * i))))
 
@@ -495,10 +501,17 @@ function turningPose(control, { delta, gaze }, t) {
       const root = add(p[base], yaw(difference(leg[0], control[base]), pivot))
       p[key] = leg.map((v, i) => i ? yaw(v, foot) : root)
       const lift = sin(Math.PI * step) * Math.sqrt(Math.abs(to - from))
+      if (front) p[key][2] = pitch(p[key][2], .53 * lift * (1 - step))
+      if (pads) {
+        // 起立和转向同时发生时，每条腿只换一次支点。先确定趾垫，再反推腕或踝。
+        const [a, b] = pads[key]
+        const pad = yaw(mix(a, b, step), foot)
+        const toes = scaleBy(unit(p[key].at(-1)), front ? frontPawLength : hindPawLength)
+        p[key][1] = difference(pad, toes)
+      }
       p[key][1][1] += (front ? 8 : 5.6) * lift
       if (front) {
-        // 抬爪时收腕，肩胛顺着前掌的落点滑动。
-        p[key][2] = pitch(p[key][2], .53 * lift * (1 - step))
+        // 肩胛顺着前掌的落点滑动。
         root[2] += .28 * (p[key][1][2] - leg[1][2])
         root[1] -= 1.6 * lift
       }

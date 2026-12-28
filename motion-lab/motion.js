@@ -447,6 +447,8 @@ class Animator {
       if (path.time >= path.duration) this.transition = null
       else path.sample(goal, path.time)
     }
+    // 起身轨迹会重写头和肩。追逐的视线叠加在最终目标上，再一起经过弹簧和 IK。
+    reaction?.aimOnRise?.(goal)
     // 急转由后脚支撑，两只前爪稍微错开跳起，避免贴地扫过半圈。
     if (focus && action !== 'tap') {
       const load = Math.abs(focus.plant)

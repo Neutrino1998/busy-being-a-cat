@@ -1,5 +1,6 @@
 // 陪伴和追光使用同一套追逐、落爪与情绪反馈。所有时间都来自仿真步，暂停时一起停。
 const angryAfter = 3.8
+const paws = ['foreL', 'foreR', 'hindL', 'hindR']
 // 以画布左下角为原点。模型、点按和吃饭站位都跟着同一个碗底中心。
 const mealAngle = -1.04
 const bowlCenter = () => [width * .122, height * .201]
@@ -47,6 +48,8 @@ class Companion {
   }
 
   enter(state) {
+    if (this.riseTurn?.step?.pose) animator.control = this.riseTurn.step.pose
+    this.riseTurn = null
     if (state === 'belly') {
       // 就近侧卧，贴近边缘时让头朝院子里。坐姿可以边降低重心边转向。
       const room = width / 2 - 75 * chaseSize()
@@ -355,6 +358,16 @@ class Companion {
     return true
   }
 
+  // 换步在弹簧之后调整落点。保留这一帧的控制点，打断时从画面上的姿势继续。
+  applyTurn(turn, t) {
+    const { p, center, count, bend } = turningPose(animator.control, turn, t)
+    turn.pose = t < 1 ? p : null
+    animator.pose = solvePose(p)
+    animator.pose.bend = bend
+    angle = wrap(turn.start + center)
+    return count
+  }
+
   stepTurn(dt) {
     const turn = this.turn
     const before = turn.elapsed / turn.duration
@@ -368,18 +381,14 @@ class Companion {
     }
     this.cadence = gait === 'walk' ? max(.36, pace / walkStep) : null
     animator.step(dt, gait, [0, -.12], 0, +$('damping').value, null, this)
-    const { p, center, count, bend } = turningPose(animator.control, turn, t)
-    turn.pose = p
-    animator.pose = solvePose(p)
-    animator.pose.bend = bend
-    angle = wrap(turn.start + center)
+    const count = this.applyTurn(turn, t)
     if (t === 1) this.turn = null
     else if (Math.floor(before * count) !== Math.floor(t * count)) {
       // 被摸头或光点改道时，在换脚处交回当前关节目标，让下一帧从这里接着走。
       const moved = this.state === 'play' && (this.age < this.charge ||
         Math.hypot(...difference(spot, turn.spot)) > 22 * chaseSize())
       if (moved || this.state === 'pet') {
-        animator.control = p
+        animator.control = turn.pose
         this.turn = null
       }
     }
@@ -531,7 +540,7 @@ class Companion {
     const p = animator.pose
     const size = chaseSize()
     const shift = [(start[0] - position[0]) / size, 0, (position[1] - start[1]) / (size * sin(chaseView))]
-    for (const key of ['foreL', 'foreR', 'hindL', 'hindR']) {
+    for (const key of paws) {
       const front = key.startsWith('fore')
       const side = key.endsWith('L') ? -1 : 1
       // 抬爪准备结束后，主动拍击的爪子由光点控制。
@@ -636,6 +645,69 @@ class Companion {
     }
   }
 
+  // 先选回头的一侧，胸口撑起来才换脚。原地转身只借第一步，余量交给跑动转向。
+  riseToPlay(dt) {
+    const crossing = this.room && this.high !== this.wantsHigh
+    const { heading, facing } = chaseTarget()
+    const direction = crossing ? this.route(position).facing : facing
+    let turn = wrap(direction - angle)
+    const rise = this.riseTurn ??= {}
+    let look = wrap((crossing ? direction : heading) - angle)
+    // 正后方两侧都能转。蜷睡时先顺着脸颊朝向看，跨过 ±π 时沿用已经选定的一侧。
+    if (Math.abs(turn) > 2.66) {
+      const pan = animator.pose.angles[0]
+      if (!rise.side && Math.abs(look) > 2.96 && Math.abs(pan) > .4) rise.side = Math.sign(pan)
+      if (rise.side) turn = rise.side * Math.abs(turn)
+    }
+    // 贴脚的光点可能只需要退一步。站位几乎不转时，让视线决定回头方向。
+    if (Math.abs(turn) > .18) rise.side = Math.sign(turn)
+    if (Math.abs(look) > 2.45 && rise.side) look = rise.side * Math.abs(look)
+    rise.look = look
+    gait = 'stand'
+    animator.step(dt, gait, [clamp(look, -1, 1), -.8], 0, +$('damping').value, null, this)
+
+    const p = animator.control
+    // 洗脸或挠痒时先让抬着的爪子归位，再选支撑脚。
+    if (!rise.step && this.age > .065 && Math.abs(turn) > .18 && p.rest[0] < .19 &&
+        p.recline[0] < .15 && p.bow[0] < .26 && paws.every(key => animator.pose[key].at(-1)[1] < 7)) {
+      const stand = solvePose(controls('stand', 0, 0, [0, 0], 0))
+      const pads = {}
+      for (const key of paws) {
+        pads[key] = [animator.pose[key].at(-1), stand[key].at(-1)]
+      }
+      const duration = .36 + .14 * ease(p.rest[0], 0, .15)
+      rise.step = { start: angle, delta: clamp(.78 * turn, -1.14, 1.14), pads, duration, phase: 0 }
+    }
+    const step = rise.step
+    if (!step || step.phase >= 1) return
+    step.phase = min(1, step.phase + dt / step.duration)
+    this.applyTurn(step, step.phase)
+  }
+
+  aimOnRise(p) {
+    const rise = this.riseTurn
+    if (!rise) return
+    const side = clamp(rise.look, -1, 1)
+    const eyes = ease(this.age, 0, .085)
+    const up = this.room && !this.high && this.wantsHigh
+    p.pupils = mix(p.pupils, [1.65 * side, up ? 1.5 : -1.25], eyes)
+    p.expression[1] = 1.27 * this.focus
+    // 脸颊先离开前爪。翻肚皮时等胸廓翻回侧面，颈部才有余量转向。
+    const free = 1 - ease(p.recline[0], .12, .82)
+    const look = ease(this.age, .025, .19) * free * (1 - ease(p.rest[1], .25, 1))
+    const reach = ease(this.age, .09, .29) * free * (1 - ease(p.rest[0], .16, .85))
+    const twist = .38 * side * reach * (1 - ease(rise.step?.phase ?? 0, 0, .68))
+    const chest = p.chest
+    p.chest = add(chest, [10 * twist, -2 * reach, 0])
+    for (const leg of [p.foreL, p.foreR]) {
+      leg[0] = add(p.chest, yaw(difference(leg[0], chest), twist))
+    }
+    const pan = .9 * clamp(rise.look, -1.26, 1.26)
+    p.angles = mix(p.angles, [pan, up ? -.21 : .2, -.09 * side], look)
+    const neck = yaw([0, p.head[1] - p.chest[1] - 4, 15], .7 * pan)
+    p.head = mix(p.head, add(p.chest, neck), reach)
+  }
+
   play(dt) {
     if (this.chasingBall) {
       this.hit = this.clock - this.lastBat < .15
@@ -657,14 +729,9 @@ class Companion {
     const intent = Number(this.caught < 0 || this.lastMove > this.caught)
     this.focus += (intent - this.focus) * (1 - Math.exp(-dt * (intent ? 16 : 3.3)))
     if (this.jump) return this.jumpFrame(dt)
-    if (this.age < this.charge || this.rising) {
-      const [dx, dz] = groundOffset()
-      const direction = this.room && this.high !== this.wantsHigh ? this.route(position).facing : Math.atan2(dx, dz)
-      this.bearing = clamp(wrap(direction - angle), -1, 1)
-      gait = 'stand'
-      animator.step(dt, gait, [this.bearing, -.8], 0, +$('damping').value, null, this)
-      return
-    }
+    const step = this.riseTurn?.step
+    if (this.age < this.charge || this.rising || (step && step.phase < 1)) return this.riseToPlay(dt)
+    this.riseTurn = null
     if (this.room && this.wantsHigh !== this.high) {
       this.hit = false
       return this.cross(dt)
@@ -855,19 +922,15 @@ class Companion {
         if (play) carryTail(p, this.clock, .82, this.lash, 0, { upright: .82, beat: this.beat })
       }
     }
-    if (this.state === 'play' && !focus && this.age >= this.charge) {
+    if (this.state === 'play' && !focus) {
       p.expression = [0, dilation]
-    } else if (this.state === 'play' && !focus) {
-      const crouch = ease(this.age / this.charge, .32, 1)
-      p.expression = [0, dilation]
-      const up = this.room && !this.high && this.wantsHigh
-      p.pupils = [1.5 * this.bearing, up ? 1.65 : -1.3]
-      p.angles[0] += .24 * this.bearing * crouch
-      p.angles[1] += (up ? -.26 : .14) * crouch
-      p.squint = [0]
-      p.head[1] -= 5 * crouch
-      p.chest[1] -= 3.5 * crouch
-      for (const arm of [p.foreL, p.foreR]) arm[0][1] -= 3.5 * crouch
+      if (this.riseTurn && this.age < this.charge) {
+        const crouch = ease(this.age / this.charge, .32, 1)
+        p.squint = [0]
+        p.head[1] -= 5 * crouch
+        p.chest[1] -= 3.5 * crouch
+        for (const arm of [p.foreL, p.foreR]) arm[0][1] -= 3.5 * crouch
+      }
     } else if (focus) {
       const lash = this.lash
       const angry = ease(this.effort, angryAfter, angryAfter + .32)

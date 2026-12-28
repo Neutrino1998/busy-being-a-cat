@@ -69,9 +69,12 @@ Animator.connect = (start, action, focus, reaction) => {
   // 洗脸、招手、挠痒先撤爪。吃饭和深伸展先抬胸，让下一步有地方落脚。
   const paw = max(start.foreR[1][1], start.hindR[1][1])
   const clear = max(ease(paw, 20, 55), ease(64 - start.head[1], 7, 25), start.bow[0], start.arch[0])
-  const compatible = (sleep && curled > .01) || (belly && rolled > .01)
+  // 短拱背和完整伸展共用前半段，换动作时沿用已经蹬起的高度。
+  const stretching = (action === 'stretch' || action === 'arch') && start.arch[0] > .03 && start.bow[0] < .02
+  const reaching = start.bow[0] > .02 && max(start.foreL[1][2], start.foreR[1][2]) > 33
+  const compatible = stretching || (sleep && curled > .01) || (belly && rolled > .01)
   const recover = waking ? (folded - .67) * .51 : unrolling ? (7.34 - release) * .86
-    : compatible || focus || clear < .1 ? 0 : .24 + .22 * clear
+    : compatible || focus || clear < .1 ? 0 : reaching ? .62 : .24 + .22 * clear
   const distance = Math.abs(Number(sitting) - clamp(start.seated[0], 0, 1))
   const change = distance > .035
   const length = .66 * Math.sqrt(distance)
@@ -82,7 +85,8 @@ Animator.connect = (start, action, focus, reaction) => {
   const touch = action === 'dream' || action === 'rub'
   const approach = action === 'dream' ? (3.48 - folded) * .76 : action === 'rub' ? 1.45 - flip : 0
   const delay = enter + approach
-  const offset = action === 'sleep' ? folded : action === 'belly' ? flip : 0
+  const offset = stretching ? phaseAt(t => ease(t, .42, 1.56), start.arch[0], .42, 1.56) + .04
+    : action === 'sleep' ? folded : action === 'belly' ? flip : 0
   const direct = focus ? .14 : touch ? .24 : .32
   const swing = !change && !sitting && !focus
   const duration = max(end, delay + direct, swing ? end + .48 : 0)
@@ -100,7 +104,18 @@ Animator.connect = (start, action, focus, reaction) => {
     // 撤爪期间保留尾姿，避免在低头和坐下之间额外抬一次尾巴。
     p.tail = start.tail
     const u = smooth(t / recover)
+    const home = reaching && [p.foreL, p.foreR]
     blendControls(p, start, u)
+    if (home) {
+      // 打断压胸时先撑起胸口，再交替收回伸远的爪子。
+      for (const [i, key] of ['foreL', 'foreR'].entries()) {
+        if (start[key][1][2] <= 33) continue
+        const step = ease(t / recover, .04 + i * .36, .56 + i * .36)
+        p[key][1] = mix(start[key][1], home[i][1], step)
+        p[key][1][1] += 6.2 * sin(Math.PI * step)
+        p[key][2] = mix(start[key][2], home[i][2], step)
+      }
+    }
     if (paw > 20) {
       const leg = start.hindR[1][1] > start.foreR[1][1] ? p.hindR : p.foreR
       leg[1][0] += 7 * sin(Math.PI * u)

@@ -453,7 +453,7 @@ function setAction(next) {
   delete stage.dataset.tool
   if (companion) {
     animator.mood = companion.savedMood
-    if (companion.turn) animator.control = companion.turn.pose
+    animator.control = companion.turn?.pose ?? companion.riseTurn?.step?.pose ?? animator.control
   }
   companion = orbit && (living || next === 'chase') ? new Companion(living, animator.mood) : null
   if (living) {
