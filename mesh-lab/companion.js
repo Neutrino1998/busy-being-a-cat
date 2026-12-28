@@ -74,6 +74,7 @@ class Companion {
       this.showBall = this.chasingBall
       syncActions()
     }
+    if ($('feed').disabled !== this.feeding) $('feed').disabled = this.feeding
     const windy = this.breeze.leaves.length > 0
     if ($('gust').disabled !== windy) {
       $('gust').disabled = windy
@@ -153,8 +154,12 @@ class Companion {
     }
   }
 
+  get feeding() {
+    return this.state === 'toBowl' || this.state === 'eat'
+  }
+
   feed() {
-    if (this.state === 'toBowl' || this.state === 'eat') return
+    if (this.feeding) return
     this.hit = false
     this.effort = this.lash = 0
     this.enter('toBowl')

@@ -323,6 +323,7 @@ function makeYard(gl, program, buffer, catVertex) {
       gl.uniform3fv(animal.toy, toy)
       gl.uniform1f(animal.contact, frame.contact)
       gl.uniform1f(animal.flutter, frame.flutter)
+      gl.uniform3fv(animal.clothContacts, frame.clothContacts)
       gl.uniform2fv(animal.props, frame.props)
       gl.uniform1f(animal.baseHeight, base)
       gl.uniform2fv(animal.slope, light.slope)

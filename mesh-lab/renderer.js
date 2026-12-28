@@ -26,10 +26,12 @@ function buildRig(p, angle, time, thickness = 1, blend = 1, elevation = .038) {
     }),
     skin: palette(CAT.bind, rig), view: basis.map(project), axes: rig.Head.axes.map(v => project(unit(v))),
     contact: ease(max(p.rest[0], p.recline[0]), .03, .24), head, headScale: Math.hypot(...rig.Head.axes[0]), bones, bounds,
+    clothContacts: [...p.chest, ...rig.ArmL0.origin, ...rig.ArmR0.origin],
     flutter: clamp(.056 * p.cloth[0] - .009 * p.cloth[1], -.09, .56), props: [p.dish[0], p.tongue[0]], pupils: [...p.pupils, open], expression: p.expression, seated: p.seated[0]
   }
 }
 
+const [, collarOrigin, collarAxes] = CAT.bind.find(b => b[0] === 'Scarf')
 const skinVS = `#version 300 es
 layout(location=0) in vec3 position;
 layout(location=1) in vec3 normal;
@@ -42,6 +44,7 @@ uniform vec3 camera;
 uniform vec2 size, props;
 uniform vec3 bowl, toy;
 uniform float flutter, contact;
+uniform vec3 clothContacts[3];
 uniform bool projectSun;
 uniform float baseHeight;
 ${sunSpace}
@@ -50,6 +53,10 @@ out vec2 info;
 out vec3 gardenPosition;
 vec3 tint(float id) {
   return .57+.27*cos(2.4*id+vec3(0.,2.,4.));
+}
+vec3 clearBody(vec3 point,vec3 origin,float radius){
+  vec3 d=point-origin;
+  return point+d*clamp(radius/max(.001,length(d))-1.,0.,.65);
 }
 void main(){
   mat4 m=mat4(0.);
@@ -78,10 +85,13 @@ void main(){
     return;
   }
   vec3 v=position;
-  // 三角巾的下摆绕领口折起。绑定坐标里的上沿和围脖保持贴合。
+  // 绑定姿势下沿领口局部轴量布长，固定上沿，只让下摆折起。
+  float freeEdge=surface.x==9.?1.:0.;
   vec3 n=normal;
   if(surface.x==3.){
-    float drop=max(0.,${(CAT.bind.find(b => b[0] === 'Scarf')[1][1] - 5).toFixed(3)}-v.y);
+    float hem=dot(vec3(${collarOrigin})-v,vec3(${collarAxes[1]}));
+    freeEdge=smoothstep(-2.,4.,hem);
+    float drop=max(0.,hem-5.);
     float a=flutter*smoothstep(0.,9.,drop);
     v.yz+=drop*vec2(1.-cos(a),sin(a));
     n.yz=mat2(cos(a),-sin(a),sin(a),cos(a))*n.yz;
@@ -98,6 +108,14 @@ void main(){
     v.z+=props.y*3.;
   }
   vec3 world=(m*vec4(v,1.)).xyz;
+  // 领口固定，前片和布结沿胸廓球面、两肩之间的胶囊面向外滑动。
+  if(freeEdge>0.){
+    vec3 corrected=clearBody(world,clothContacts[0],22.);
+    vec3 a=clothContacts[1], span=clothContacts[2]-a;
+    float u=clamp(dot(corrected-a,span)/max(.001,dot(span,span)),0.,1.);
+    corrected=clearBody(corrected,a+u*span,11.8);
+    world=mix(world,corrected,freeEdge);
+  }
   // 卧下承重时只压平贴地的软组织，地面约束在模型空间生效，与观察角度无关。
   float softness=surface.x==1.?9.:4.5;
   float pressure=contact*(1.-smoothstep(.5,softness,world.y));
@@ -452,6 +470,7 @@ function makeRenderer(canvas) {
     gl.uniform2f(mesh.size, w, h)
     gl.uniform2fv(mesh.props, frame.props)
     gl.uniform1f(mesh.flutter, frame.flutter)
+    gl.uniform3fv(mesh.clothContacts, frame.clothContacts)
     gl.uniform1f(mesh.contact, frame.contact)
     gl.uniform1i(mesh.layer, layer)
     gl.uniform1f(mesh.shading, shading)

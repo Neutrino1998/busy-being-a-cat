@@ -185,12 +185,14 @@ def head():
 def scarf():
     pivot = rig.data.bones['Scarf']
     rings = []
-    for h, r in [(2,15), (2,18.5), (1,20.5), (-3,20.5), (-4.5,19.5), (-3,16)]:
+    # A continuous inner lip tucks under the jaw. Only the lower edge forms the bib.
+    profile = [(3.5, 13.5, 0), (2.5, 18.5, 0), (1, 20.5, 0),
+               (-3, 20.5, .78), (-4.5, 19.5, 1), (-3, 15, .78)]
+    for h, r, hem in profile:
         ring = []
         for u in circle(64):
-            bib = max(0, cos(u))*(1-.7*abs(sin(u)))
-            drop = max(0, (3-h)/7)*bib
-            offset = (r*sin(u), h-11*drop-1.5*max(0,cos(u)), r*cos(u)-1.85*drop)
+            drop = hem * max(0, cos(u)) * (1 - .7 * abs(sin(u)))
+            offset = (r * sin(u), h - 13 * drop, r * cos(u) - 1.85 * drop)
             ring.append((pivot.matrix_local @ Vector(offset), {'Scarf': 1}))
         rings.append(ring)
     loft('Bandana', rings, cloth, 3, loop=True)

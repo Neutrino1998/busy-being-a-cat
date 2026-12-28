@@ -301,11 +301,11 @@ function sync() {
   stage.classList.toggle('paused', !playing)
   if (orbit) {
     $('behind').hidden = !chasing
-    $('gust').hidden = !living || layer !== 3
+    $('feed').hidden = $('gust').hidden = !living || layer !== 3
     orbit.hidden = interactive
     orbit.setAttribute('aria-pressed', orbiting)
   }
-  stage.setAttribute('aria-label', living ? '陪伴，摸头或按 M 安抚，持续摸头让它在地上翻身，仰卧时可以揉肚皮，点击木碗或按 F 喂饭，拨动条纹球或拖动光点逗猫，上方向键去高台，下方向键回地面，空格暂停或播放'
+  stage.setAttribute('aria-label', living ? '陪伴，摸头或按 M 安抚，持续摸头让它在地上翻身，仰卧时可以揉肚皮，点添粮、木碗或按 F 喂饭，拨动条纹球或拖动光点逗猫，上方向键去高台，下方向键回地面，空格暂停或播放'
     : climbing ? '跳高台，按右方向键跳上木台，左方向键回到地面，空格暂停或播放'
     : chasing ? '追光，移动指针或按左右方向键放置光点，空格暂停或播放'
       : '黑猫预览，左右拖动或按方向键旋转，空格暂停或播放' + (orbit ? '，上下拖动调整俯仰' : ''))
@@ -330,7 +330,7 @@ function sync() {
   $('blend').disabled = layer < (orbit ? 3 : 2)
   $('stroke').disabled = layer !== 3
   $('tip').textContent = touchTips[action] && layer === 3 ? touchTips[action]
-    : action === 'arch' ? '从侧面看四只爪子怎样留在地面，腰背慢慢抬起。再切换「伸懒腰」对比向前压肩的姿势。'
+    : action === 'arch' ? '从侧面看爪垫踩稳后，四肢怎样把肩髋和腰背一起撑起来。再切换「伸懒腰」对比向前压肩的姿势。'
     : action === 'scratch' ? '慢放看它把重心交给前掌和一侧臀部，歪头用后脚挠耳朵，中间会停一小下。'
     : action === 'eat' && layer === 3 ? '拖到斜上方看碗里的猫粮。它分四轮吃完，抬头张望时，碗里的余粮会保持不变。'
     : living && layer !== 3 ? tips[layer] : living
@@ -595,10 +595,17 @@ $('overlay').onclick = () => { overlay = !overlay; sync() }
 $('playback').onclick = () => { playing = !playing; sync() }
 $('next').onclick = () => { playing = false; advance(1 / 60); sync() }
 $('angle').onclick = () => setAngle(0)
-if (orbit) $('gust').onclick = () => {
-  companion.breeze.blow(companion.clock)
-  playing = true
-  sync()
+if (orbit) {
+  $('feed').onclick = () => {
+    companion.feed()
+    playing = true
+    sync()
+  }
+  $('gust').onclick = () => {
+    companion.breeze.blow(companion.clock)
+    playing = true
+    sync()
+  }
 }
 if (orbit) $('behind').onclick = () => {
   // 和鼠标拖动共用落点与追逐逻辑。暂停时只放光点，便于从第一帧观察。

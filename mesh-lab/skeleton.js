@@ -55,6 +55,7 @@ function skeleton(p, thickness = 1) {
   const curled = clamp(p.rest[0], 0, 1)
   const [low, hips, ribs] = p.recline
   const sitting = seat * (1 - curled)
+  const stretch = smooth(p.arch[0])
   const bend = p.bend || 0
   const bow = -.28 * (p.chest[2] - p.hip[2]) * Math.tan(bend)
   const back = Array.from({ length: 6 }, (_, i) => {
@@ -69,6 +70,14 @@ function skeleton(p, thickness = 1) {
     1 + sitting * [.53, .72, .58, .32, .14][i] + .35 * curled,
     1 + sitting * [.12, .21, .16, .02, -.04][i] - [.18, .09, .15, .23, .26][i] * curled
   ])
+  // 拱背时让胸腹截面保持厚度，减少内侧随脊柱翻折。
+  if (stretch) {
+    for (let i = 0; i < 5; i++) {
+      const axes = all['Spine' + i].axes
+      const depth = [.89, 1.08, 1.16, 1.08, .89][i]
+      axes[2] = mix(axes[2], [0, -depth, 0], .68 * stretch)
+    }
+  }
   const nape = add(mix(p.chest, p.head, .5), [0, 2 * moving, -4 * moving])
   chain('Neck', chest, [p.chest, nape, p.head], basis[0])
   // 蜷睡时脸颊陷入肩窝。头、两耳沿同一轴心收小，保持眼角与耳根的相对位置。
@@ -117,27 +126,34 @@ function skeleton(p, thickness = 1) {
   const tail = tailPath(p, all.Spine0, clamp(p.tailFollow[0], 0, 1))
   chain('Tail', 'Spine0', tail, transport(basis[0], [0, 0, -1], unit(difference(tail[1], tail[0]))),
     () => [thickness, thickness])
-  const collar = mix(p.chest, p.head, .48)
-  collar[1] = (p.head[1] - 19.9 + 2 * p.bow[0]) * (1 - moving) + (collar[1] - 3) * moving
-  // 低头进食时领巾随颈部后收，三角下摆贴向胸前，给碗沿留出空间。
-  const tuck = smooth(p.dish[1])
-  collar[1] += 3.6 * tuck
-  collar[2] += seat * 2.3 - 4.3 * tuck
-  // 蜷睡时领口沿颈骨套在下颌后方。由头部横轴确定左右，布结始终在同一侧。
-  const lean = (.26 + .3 * moving + .22 * tuck) * Math.atan2(p.head[2] - p.chest[2], p.head[1] - p.chest[1])
-  const cloth = basis.map(v => yaw(pitch(v, lean), pan * .26 + .74 * bend))
+
+  // 领口从头心沿颈轴回退。头竖起时贴着下颌，探身时顺着脖子转过去。
   const neck = unit(difference(p.head, p.chest))
-  const fold = smooth(max(curled, low))
-  const axis = unit(mix(cloth[1], neck, fold))
-  const side = mix(cloth[0], unit(face[0]), .47 * fold)
-  const front = unit(cross(side, axis))
-  const right = cross(axis, front)
+  const up = roll(basis[1], ribs)
+  const vertical = clamp(dot(neck, up), 0, 1)
+  const lean = ease(1 - vertical * vertical, .04, 1)
+  const headUp = unit(face[1])
+  const collarUp = unit(mix(up, headUp, .65))
+  const axis = unit(mix(neck, collarUp, .14 + .6 * vertical ** 3))
+
+  // 先把胸椎和头的横轴平行移动到领口截面，再混合扭转，保留翻身时的滚转。
+  const [spineX, spineY] = all[chest].axes
+  const torsoSide = transport(unit(spineX), spineY, axis)
+  const headSide = transport(unit(face[0]), headUp, axis)
+  const right = unit(mix(torsoSide, headSide, .36))
+  const front = cross(right, axis)
+
+  // 两肩前探时给胸口留出余量。布结与领口共用同一个挂点，靠近地面时布尾向后折。
+  const shoulders = mix(all.ArmL0.origin, all.ArmR0.origin, .5)
+  const shoulderReach = ease(dot(difference(shoulders, p.chest), front), 2, 11)
+  const jaw = add(p.head, scaleBy(neck, -20.25 * headScale))
+  const center = add(jaw, scaleBy(front, 1.75 * lean + 2.6 * vertical * shoulderReach))
+  const scarf = [scaleBy(right, 1 + .09 * lean), scaleBy(axis, 1 + .15 * lean), front]
+  rigid('Scarf', 'Neck1', center, scarf, 6)
   const band = [right, axis, front]
-  const center = mix(collar, add(p.head, scaleBy(neck, -22 * headScale)), fold)
-  rigid('Scarf', 'Neck0', center, band.map(v => scaleBy(v, 1 + .065 * fold)), 6)
-  const knot = add(center, orient(band, [16 + 3.7 * fold, 0, 3 - 3 * fold]))
-  const swing = .068 * p.cloth[0] + .54 * p.lift[0] - .24 * fold
-  const sweep = -.05 * p.cloth[1] + .63 * p.lift[0] - .22 * fold
+  const knot = add(center, orient(scarf, [16, 0, 3]))
+  const swing = .068 * p.cloth[0] + .54 * p.lift[0] - 1.55 * (1 - ease(knot[1], 4, 22))
+  const sweep = -.05 * p.cloth[1] + .63 * p.lift[0]
   rigid('Knot', 'Scarf', knot, basis.map(v => orient(band, yaw(roll(v, swing), sweep))), 5)
 
   return all

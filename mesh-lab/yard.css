@@ -23,12 +23,16 @@
 #stage.ledge:not(.yard) .bottom #hint { color: #78614b; text-shadow: none }
 #stage.yard .top { top: min(2.1%, 14px) }
 #stage.yard #status { height: 32px }
-#gust { border: 1px solid #dacdbb9c; border-radius: 30px; padding: 8px 14px; color: #473a2e; background: #fffaf0ed }
-#gust:hover { background: white; border-color: #bfa686 }
-#gust:disabled { opacity: 1; color: #796a57; background: #fffaf0c7 }
+:is(#gust, #feed) { border: 1px solid #dacdbb9c; border-radius: 30px; padding: 8px 14px; color: #473a2e; background: #fffaf0ed }
+:is(#gust, #feed):enabled:hover { background: white; border-color: #bfa686 }
+:is(#gust, #feed):disabled { opacity: 1; color: #796a57; background: #fffaf0c7 }
 @media (max-width: 680px) {
-  #gust { padding: 6px 9px }
+  :is(#gust, #feed) { padding: 6px 9px; gap: 4px }
   #stage.yard #status { height: 27px }
+}
+@media (max-width: 410px) {
+  #feed span { display: none }
+  #feed svg { display: block }
 }
 #stage.yard .ground, #stage.yard #spot { display: none }
 /* Keep the beam origin clear of the pen. Native cursors stay responsive during a drag. */
@@ -56,7 +60,19 @@
     </g>\
     </svg>") 12 7, grab;
 }
-#stage.life[data-tool=food] { cursor: pointer }
+#stage.life[data-tool=food] {
+  cursor: url("data:image/svg+xml,\
+    <svg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'>\
+    <g stroke='%23fff3db' stroke-linejoin='round' stroke-width='1.5'>\
+    <path d='M6 11L15 2l15 10-9 15-11-8Z' fill='%23382c29'/>\
+    <path d='M8 11l8-7 12 8-8 12-9-6Z' fill='%23d26d3d' stroke='none'/>\
+    <path d='M13 6l11 8-5 7-10-7Z' fill='%23aa492d' stroke='none'/>\
+    <path d='M13 14c3-5 7-4 7-4 0 3-2 5-5 6l1 3-5-3Z' fill='%23ffebc5' stroke='none'/>\
+    <path d='M6 11l6 2-2 6Z' fill='%23493729'/>\
+    <circle cx='5' cy='17' r='2.3' fill='%23894d2e'/><circle cx='9' cy='23' r='2.4' fill='%23c77939'/>\
+    <circle cx='3.5' cy='28' r='2.4' fill='%239a5329'/>\
+    </g></svg>") 3 28, pointer;
+}
 @media (max-width: 680px), (min-width: 861px) and (max-width: 1100px) {
   #dayPanel:not([hidden]) { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)) }
   #dayPanel #dayClock { grid-column: span 3; width: 100% }

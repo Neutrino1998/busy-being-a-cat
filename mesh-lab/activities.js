@@ -203,35 +203,49 @@ activities.rub = time => {
   return p
 }
 
-// 四脚踩稳后再提腰。臀部先抬，肩膀稍晚跟上，头往前探，尾尖最后松开。
+// 以趾垫为支点抬腕、提踵，再由 IK 解出逐渐伸直的肘和膝。
+function riseOnToes(leg, length, amount) {
+  const pad = leg.at(-1)
+  const from = scaleBy(unit(pad), length)
+  const to = pitch(from, .36 * amount)
+  leg[1] = add(leg[1], difference(from, to))
+  leg[leg.length - 1] = to
+}
+
 const archDuration = 4.25
 activities.arch = time => {
   const t = time % archDuration
   const p = controls('stand', time, 0, [0, 0], 0)
-  const gather = hold(t, .08, .41, .48, .82)
-  const hips = hold(t, .32, 1.09, 2.49, 3.48)
-  const arch = hold(t, .45, 1.34, 2.33, 3.52)
-  const reach = hold(t, .28, 1.18, 2.73, 3.79)
-  p.hip = [0, 40.5 + 6.2 * hips - 2.5 * gather, -21 + 3 * hips]
-  p.chest = [0, 41 + 3.5 * arch - 2 * gather, 19 - 2 * arch]
-  p.spine[0] = 15.5 * arch + .72 * sin(t * 4) * arch
-  p.head = mix(p.head, add(p.chest, [0, 2 - 2 * arch, 35]), reach)
+  const hips = hold(t, .27, 1.11, 2.49, 3.58)
+  const lift = hold(t, .36, 1.2, 2.4, 3.54)
+  const arch = hold(t, .53, 1.43, 2.25, 3.4)
+  const reach = hold(t, .32, 1.32, 2.46, 3.72)
+  // 肩髋先撑起身体。腰背弯到最高时再补一点高度，抵消胸口和臀部向下翻的幅度。
+  const support = arch * arch
+  p.hip = [0, 40.5 + 6 * hips + 6.5 * support, -21 + hips]
+  p.chest = [0, 41 + 5 * lift + 6 * support, 19 - 2 * lift]
+  p.spine[0] = (10.3 + .15 * sin(t * 4)) * arch
+  p.arch[0] = reach
+  // 头沿颈部的弧线探出，肩膀升起时下巴仍然离地。
+  p.head = add(p.chest, pitch([0, 38.3 + 4 * reach, 7 * (1 - reach)], 1.58 * reach))
   p.angles = [-.42 * reach, -.075 + .32 * reach, .08 * reach]
   p.pupils = [-1.25 * reach, -.94 * reach]
   p.squint[0] = hold(t, .97, 1.12, 1.83, 2.13)
   p.ears = [.47 * arch, .28 * arch]
-  p.travel[0] = reach
+  p.cloth = [8 * reach, -5.5 * reach]
   for (const side of [-1, 1]) {
     const fore = side < 0 ? p.foreL : p.foreR
     const hind = side < 0 ? p.hindL : p.hindR
-    fore[0] = add(p.chest, [side * 11, .65 - 2.8 * arch, 2 * arch])
-    hind[0] = add(p.hip, [side * 12.5, 0, -4.4 * hips])
-    hind[2] = mix(hind[2], [0, 12, -.45], hips)
+    riseOnToes(fore, frontPawLength, lift)
+    riseOnToes(hind, hindPawLength, hips)
+    fore[0] = add(p.chest, [side * 11, .65 - 3.5 * lift - 6 * support, 5.35 * lift])
+    hind[0] = add(p.hip, [side * (12.5 + 2 * hips), -4.5 * support, -11 * hips])
+    hind[2] = mix(hind[2], [0, 12, 1.35], hips)
   }
   // 从尾根逐段松开原有的弯钩。直接插值两条曲线的坐标会让尾尖穿过尾根。
   const start = p.tail
-  p.tail = [add(p.hip, [0, 8, -11])]
-  for (const [i, slope] of [.84, .18, -.78, -1.55, -1.9].entries()) {
+  p.tail = [add(p.hip, [0, 8, -11 - 3 * hips])]
+  for (const [i, slope] of [1.02, .31, -.73, -1.53, -1.87].entries()) {
     const v = difference(start[i + 1], start[i])
     const curl = Math.atan2(v[1], -v[2]) + (v[1] < 0 ? TAU : 0)
     const open = hold(t - .085 * i, .38, 1.19, 2.44, 3.61)
@@ -319,7 +333,7 @@ activities.eat = time => {
   const chew = .5 + .5 * cos(14 * t + .65 * sin(4 * t))
   const look = hold(t, 4.87, 5.18, 5.55, 6.13) + hold(t, 10.85, 11.15, 11.51, mealDuration)
   const glance = (t < 7 ? -.82 : 1) * look
-  p.dish = [1, bite]
+  p.dish = [1]
   p.head = [2 * sin(3 * time) * bite, 63 - bite * (22 + 3 * chew) + 5 * look, 40 + 9 * bite]
   p.chest = [0, 39 - bite * 7, 19]
   p.angles = [-.31 * glance, .26 + (.43 + .1 * chew) * bite - .23 * look, -.11 * glance]
