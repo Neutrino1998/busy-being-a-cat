@@ -2,7 +2,7 @@ const $ = id => document.getElementById(id)
 const stage = $('stage'), canvas = $('model'), wire = $('skeleton')
 const lines = wire.getContext('2d')
 const ground = document.querySelector('.ground')
-const settings = [...document.querySelectorAll('input[type=range]')]
+const settings = [...document.querySelectorAll('.settings input[type=range]')]
 const actions = [...document.querySelectorAll('[data-action]')]
 const layers = [...document.querySelectorAll('[data-layer]')]
 const guide = document.querySelector('dialog')
@@ -26,7 +26,10 @@ let render, animator, action, layer, playing, overlay, angle, goalAngle, zoom
 let width, height, ratio, lastTime, request, drag
 let paw = -1, pace = 0
 let orbiting = false, elevation = .038
-const chaseView = .36
+let chaseView = .36
+const dayPanel = $('dayPanel') ? setupDayPanel($('dayPanel'), () => { draw(); schedule() }) : null
+// 陪伴和动作展示分别记住用户调过的材质，切换时只交换这一组参数。
+let otherMaterial = { stroke: 0, blend: 1 }
 let ledge, sceneFrame, companion
 let landing = [0, 0]
 let mouse = [0, 0], position = [0, 0], spot = [0, 0], gait = 'sit'
@@ -191,14 +194,14 @@ function draw() {
     : height * .5 - scale * (54 - 17 * animator.pose.rest[0] - 6 * animator.pose.dish[0])
   const blend = layer === 1 ? 0 : +$('blend').value
   const rig = buildRig(animator.pose, angle, animator.time, +$('tail').value, blend, climbing ? .19 : chasing ? chaseView : elevation)
-  if (chasing) $('spot').classList.toggle('hit', touchingLight())
+  if (action === 'chase') $('spot').classList.toggle('hit', touchingLight())
   if (companion) companion.display(rig, x, y, scale)
-  if (veranda) drawVeranda(scale, climbing)
   const flight = companion?.flight
   const high = climbing ? sceneFrame.x >= 0 : flight ? flight.level : companion?.high
   const shadowY = climbing ? floorY() + (high ? height * deck.top : 0)
     : flight ? floorY() + flight.shadowY : y
   const opacity = climbing ? (1 - sceneFrame.air * .85) * ease(Math.abs(sceneFrame.x), 0, 22) : flight?.opacity ?? 1
+  if (climbing) drawVeranda(scale)
   const diameter = (climbing ? 82 - sceneFrame.air * 35 : chasing ? 85 + 36 * Math.abs(sin(angle)) : 98 + 34 * (1 - rig.seated)) * scale
   Object.assign(ground.style, {
     width: diameter + 'px', height: (chasing ? scale * (24 + 20 * (1 - rig.seated) * Math.abs(cos(angle))) : diameter * max(.15, Math.abs(sin(elevation)))) + 'px',
@@ -206,7 +209,13 @@ function draw() {
     opacity,
   })
   const sun = veranda && layer === 3 ? { ground: shadowY * ratio, opacity, high, time: climbing ? ledge.clock : companion.clock } : null
-  render(rig, layer, [x * ratio, y * ratio, scale * ratio], blend, +$('stroke').value, sun)
+  const life = action === 'life' ? {
+    bowl: scaleBy(bowlCenter(), ratio), eaten: companion.eaten, light: dayPanel.light,
+    laser: companion.state === 'play'
+      ? [0.5 + spot[0] / width, deck.floor + spot[1] / height, companion.target.high ? deck.top - deck.depth : 0]
+      : null
+  } : null
+  render(rig, layer, [x * ratio, y * ratio, scale * ratio], blend, +$('stroke').value, sun, life)
   canvas.style.opacity = layer === 0 ? '.12' : '1'
   lines.clearRect(0, 0, width, height)
   if (overlay || layer === 0) drawBones(rig, x, y, scale)
@@ -220,16 +229,18 @@ function tick(now) {
   if (lastTime) {
     const dt = min(.08, (now - lastTime) / 1000)
     if (orbiting) angle = goalAngle = wrap(angle + dt * TAU / 12)
+    if (dayPanel?.active) dayPanel.advance(dt)
     if (playing) advance(dt * +$('speed').value)
   }
   lastTime = now
   draw()
+  if (!playing && !orbiting && !dayPanel?.active) cancelAnimationFrame(request)
 }
 
 function schedule() {
   cancelAnimationFrame(request)
   lastTime = null
-  if ((playing || orbiting) && !document.hidden && !guide.open) request = requestAnimationFrame(tick)
+  if ((playing || orbiting || dayPanel?.active) && !document.hidden && !guide.open) request = requestAnimationFrame(tick)
 }
 
 function updateSettings() {
@@ -249,8 +260,10 @@ function sync() {
   const living = action === 'life'
   const interactive = living || chasing || climbing
   if (orbit) {
-    scenery.hidden = $('room').hidden = !living && !climbing
+    scenery.hidden = $('room').hidden = !climbing
   }
+  dayPanel?.show(living && layer === 3)
+  stage.classList.toggle('yard', living && layer === 3)
   stage.classList.toggle('life', living)
   stage.classList.toggle('ledge', climbing)
   stage.classList.toggle('chase', chasing)
@@ -260,11 +273,11 @@ function sync() {
     orbit.hidden = interactive
     orbit.setAttribute('aria-pressed', orbiting)
   }
-  stage.setAttribute('aria-label', living ? '陪伴，摸头或按 M 安抚，拖动光点逗猫，上方向键去高台，下方向键回地面，空格暂停或播放'
+  stage.setAttribute('aria-label', living ? '陪伴，摸头或按 M 安抚，点击木碗或按 F 喂饭，拖动光点逗猫，上方向键去高台，下方向键回地面，空格暂停或播放'
     : climbing ? '跳高台，按右方向键跳上木台，左方向键回到地面，空格暂停或播放'
     : chasing ? '追光，移动指针或按左右方向键放置光点，空格暂停或播放'
       : '黑猫预览，左右拖动或按方向键旋转，空格暂停或播放' + (orbit ? '，上下拖动调整俯仰' : ''))
-  $('hint').textContent = living ? '摸摸头 · 拖光点上高台' : climbing ? '点木台跳上 · 点地面跳下' : chasing ? '移动光点，让黑猫追逐' : orbit ? '左右旋转 · 上下俯仰' : '左右拖动旋转'
+  $('hint').textContent = living ? '摸摸头 · 点木碗 · 拖光点' : climbing ? '点木台跳上 · 点地面跳下' : chasing ? '移动光点，让黑猫追逐' : orbit ? '左右旋转 · 上下俯仰' : '左右拖动旋转'
   $('status').textContent = playing ? '实时预览' : '已暂停'
   $('playback').setAttribute('aria-label', playing ? '暂停' : '播放')
   $('playback').title = playing ? '暂停（空格）' : '播放（空格）'
@@ -284,8 +297,8 @@ function sync() {
   $('tail').disabled = layer === 0
   $('blend').disabled = layer < (orbit ? 3 : 2)
   $('stroke').disabled = layer !== 3
-  $('tip').textContent = living
-    ? '摸摸头，或把光点拖到右边的木台上。点地板让它跳下来。松手后，它会自己逛逛、洗脸、找地方打盹。'
+  $('tip').textContent = living && layer !== 3 ? tips[layer] : living
+    ? '摸摸头，点木碗喂饭，或拖动光点让猫跳上长凳。暂停动作后也可以拖动时间轴，观察树影和毛色。'
     : climbing
     ? '点右边的木台让猫跳上去，点左边回地面。点选后猫会留在你选的位置，重选「跳高台」可恢复自动往返。'
     : chasing && orbit
@@ -313,11 +326,19 @@ function setAngle(view, pitch = .038) {
 function setAction(next) {
   // 单动作共用观察角度。预设机位只用于缩略图和暂停时从场景进入预览。
   const living = next === 'life'
+  chaseView = living ? yardPitch : .36
+  if (living !== (action === 'life')) {
+    for (const key of ['stroke', 'blend']) {
+      const previous = $(key).value
+      $(key).value = otherMaterial[key]
+      otherMaterial[key] = previous
+    }
+  }
   const scene = living || next === 'chase' || next === 'ledge'
   const keepView = !scene && (playing || (action && !companion && action !== 'ledge' && action !== 'chase'))
   if (scene) orbiting = false
   drag = null
-  stage.classList.remove('petting')
+  stage.classList.remove('petting', 'feeding')
   if (companion) animator.mood = companion.savedMood
   companion = orbit && (living || next === 'chase') ? new Companion(living, animator.mood) : null
   if (!keepView) elevation = .038
@@ -342,6 +363,8 @@ function setAction(next) {
 }
 
 function reset() {
+  dayPanel?.reset()
+  otherMaterial = { stroke: 0, blend: 1 }
   companion = null
   orbiting = false
   playing = !reduce.matches
@@ -353,6 +376,7 @@ function reset() {
   elevation = .038
   $('speed').value = '1'
   for (const input of settings) input.value = input.defaultValue
+  action = null
   setAction(orbit ? 'life' : 'sit')
 }
 
@@ -450,13 +474,15 @@ function showSheet(name) {
   $('sheet').alt = (sit ? '端坐' : '站立') + '的正面、斜侧、侧面和背面设定图'
   for (const button of poseButtons) button.setAttribute('aria-pressed', button.dataset.pose === name)
   const pose = new Animator(name).pose
+  const blend = action === 'life' ? +otherMaterial.blend : +$('blend').value
+  const stroke = action === 'life' ? +otherMaterial.stroke : +$('stroke').value
   const h = min(canvas.height, canvas.width, 600), w = h * .895
   for (const button of views) {
     const view = +button.dataset.view * TAU / 360
-    const f = buildRig(pose, view, 0, +$('tail').value, +$('blend').value)
+    const f = buildRig(pose, view, 0, +$('tail').value, blend)
     const scale = min(h / (sit ? 128 : 136), (w - 6) / (f.bounds[2] - f.bounds[0] + 4))
     const x = w / 2 - (f.bounds[0] + f.bounds[2]) * scale / 2
-    render(f, 3, [x, canvas.height - h * .93, scale], +$('blend').value, +$('stroke').value)
+    render(f, 3, [x, canvas.height - h * .93, scale], blend, stroke)
     const copy = button.querySelector('canvas')
     copy.width = w
     copy.height = h
@@ -499,7 +525,8 @@ const experiments = {
   stroke: orbit ? '调到零可以看到没有描边的网格。观察爪子和领巾交叠时，深度差如何变成边线。' : '黑边沿着距离为零的线向内外展开。加宽描边不会改变关节的位置。'
 }
 settings.forEach(input => input.oninput = () => {
-  $('tip').textContent = experiments[input.id]
+  $('tip').textContent = action === 'life' && input.id === 'blend'
+    ? '调节日照对毛色的影响，观察走进树荫和靠近门灯时的变化。' : experiments[input.id]
   updateSettings()
   draw()
 })
@@ -543,15 +570,16 @@ stage.onpointerdown = event => {
 }
 stage.onpointermove = e => { if (e.target === stage && e.isPrimary) point(e) }
 stage.onlostpointercapture = () => { drag = null }
-stage.onpointerleave = () => { mouse = [0, 0]; stage.classList.remove('petting') }
+stage.onpointerleave = () => { mouse = [0, 0]; stage.classList.remove('petting', 'feeding') }
 document.onkeydown = event => {
   if (guide.open || event.target.closest('input, select, button, a')) return
   if (event.code === 'Space') {
     event.preventDefault()
     if (!event.repeat) $('playback').click()
   }
-  if (action === 'life' && event.code === 'KeyM') {
-    companion.pet(0)
+  if (action === 'life' && (event.code === 'KeyM' || event.code === 'KeyF') && !event.metaKey && !event.ctrlKey && !event.altKey) {
+    if (event.code === 'KeyF') companion.feed()
+    else companion.pet(0)
     playing = true
     sync()
   }

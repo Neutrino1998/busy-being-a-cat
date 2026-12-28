@@ -1,5 +1,13 @@
 // 陪伴和追光使用同一套追逐、落爪与情绪反馈。所有时间都来自仿真步，暂停时一起停。
 const angryAfter = 3.8
+// 以画布左下角为原点。模型、点按和吃饭站位都跟着同一个碗底中心。
+const mealAngle = -1.04
+const bowlCenter = () => [width * .122, height * .201]
+function mealPlace() {
+  const [x, y] = bowlCenter()
+  const [dx, dy] = projectPoint([0, 0, 61], mealAngle, chaseView)
+  return [x - width / 2 - dx * chaseSize(), y - floorY() - dy * chaseSize()]
+}
 class Companion {
   constructor(room, savedMood) {
     this.savedMood = savedMood
@@ -7,6 +15,7 @@ class Companion {
     this.high = false
     this.clock = 0
     this.laps = 0
+    this.eaten = 0
     this.pat = -10
     this.lastMove = -10
     this.caught = -10
@@ -24,6 +33,7 @@ class Companion {
     this.state = state
     this.age = 0
     if (state === 'wander') mouse = [0, 0]
+    if (state === 'toBowl') this.eaten = 0
   }
 
   display(rig, x, y, scale) {
@@ -59,9 +69,16 @@ class Companion {
     const dx = (x - cx) / size, dy = (y - cy) / size
     const over = !this.jump && Math.hypot(dx / 30, (dy + 10) / 25) < 1
     const down = event.type === 'pointerdown'
-    if (down) drag = { id: event.pointerId, kind: over ? 'pet' : 'light' }
+    const [bx, by] = bowlCenter()
+    const dish = Math.hypot((x - bx) / 26, (height - y - by - 9 * chaseSize()) / 17) < max(chaseSize(), 1.15)
+    stage.classList.toggle('feeding', dish && !drag)
+    if (down) drag = { id: event.pointerId, kind: dish ? 'food' : over ? 'pet' : 'light' }
     if (drag && drag.id !== event.pointerId) return
-    stage.classList.toggle('petting', over && drag?.kind !== 'light')
+    stage.classList.toggle('petting', over && !dish && drag?.kind !== 'light')
+    if (drag?.kind === 'food' || (!drag && dish)) {
+      if (down) this.feed()
+      return
+    }
     if (drag?.kind === 'light') {
       const up = height - y - floorY()
       const high = x >= width * deck.left && x <= width * deck.right && Math.abs(up / height - deck.top) <= .08
@@ -71,6 +88,13 @@ class Companion {
     } else if (!drag) {
       mouse = [clamp(dx / 55, -1, 1), clamp(-dy / 62, -1, 1)]
     }
+  }
+
+  feed() {
+    if (this.state === 'toBowl' || this.state === 'eat') return
+    this.hit = false
+    this.effort = this.lash = 0
+    this.enter('toBowl')
   }
 
   pet(side) {
@@ -138,16 +162,21 @@ class Companion {
 
   resize() {
     if (this.jump) this.jumpFrame(0)
+    if (this.state === 'eat') position = mealPlace()
     if (this.state === 'play') {
       this.placeLight()
       this.previousSpot = spot
     }
   }
 
+  get walking() {
+    return this.state === 'wander' || this.state === 'bed' || this.state === 'toBowl'
+  }
+
   get wantsHigh() {
     if (this.state === 'play') return this.target.high
     if (this.state === 'bed') return this.laps % 2 === 0
-    return this.high && this.state !== 'wander'
+    return this.high && this.state !== 'wander' && this.state !== 'toBowl'
   }
 
   // 先把两层的屏幕坐标还原到同一张俯视图。z 朝观察者，木台前沿正下方是地板原点。
@@ -157,7 +186,7 @@ class Companion {
     const front = deck.depth * height / depth
     const play = this.state === 'play'
     const pad = this.high ? origin : play ? landing : [(left + right) * size / 2, deck.top * height]
-    const floor = !this.high ? origin : play ? spot : this.stroll()
+    const floor = !this.high ? origin : play ? spot : this.state === 'toBowl' ? mealPlace() : this.stroll()
     const pawHeight = this.high && play ? tapPoint(paw)[1] * cos(chaseView) * size : 0
     const outside = [floor[0] / size, front + (pawHeight - floor[1]) / depth]
     // 刚在台前转过身时，重心可能还压在台沿的投影内。沿离它最近的边让出蹬地空间。
@@ -220,7 +249,7 @@ class Companion {
     turn.elapsed += dt
     const t = min(turn.elapsed / turn.duration, 1)
     // 肩膀转到出口时，第一步已经在展开。后脚收步与向前加速共用一段时间。
-    const depart = !this.high && !this.wantsHigh && (this.state === 'wander' || this.state === 'bed')
+    const depart = !this.high && !this.wantsHigh && this.walking
     if (depart && t > .64 && turn.duration - turn.elapsed < .23) {
       this.age += dt
       gait = this.idle(dt)
@@ -344,7 +373,7 @@ class Companion {
     this.high = !this.high
     this.releaseJump()
     if (this.state === 'play') this.placeLight()
-    else if (this.high) this.enter('nest')
+    else if (this.high && this.state === 'bed') this.enter('nest')
   }
 
   releaseJump() {
@@ -507,6 +536,14 @@ class Companion {
         return 'sit'
       case 'wander':
         return this.walk(dt, this.stroll(), 'look')
+      case 'toBowl':
+        return this.walk(dt, mealPlace(), 'eat')
+      case 'eat':
+        goalAngle = mealAngle
+        if (this.turn || Math.abs(wrap(angle - goalAngle)) >= .1) return 'stand'
+        this.eaten = .4 * ease(t, .84, 1.87) + .6 * ease(t, 2.81, 3.48)
+        if (t > 5.08) this.enter('wash')
+        return 'eat'
       case 'look':
         goalAngle = -.64
         if (t > 1.4) this.enter('wash')
@@ -527,7 +564,7 @@ class Companion {
         }
         return 'sleep'
       case 'wake':
-        if (t > 5.6) this.enter('wander')
+        if (t > 5.6) this.enter(this.laps % 2 ? 'toBowl' : 'wander')
         return t < .65 ? 'sit' : t < 1.31 ? 'stand' : 'stretch'
       case 'pet':
         if (this.clock - this.pat > 2.25) this.enter('wait')
@@ -563,11 +600,16 @@ class Companion {
   // 在弹簧与 IK 之前叠加反应，肩、头、耳朵和尾巴仍走原来的骨骼链。
   pose(p, focus) {
     const dilation = 1.27 * this.focus
+    // 陪伴时的餐碗固定在地板上，独立动作才带着展示碗旋转。
+    if (this.room) {
+      p.dish[0] = 0
+      // 休息时只自然眨眼，长时间压住上睑由生气表情单独控制。
+      if (moods[gait]) p.squint[0] = 0
+    }
     if (this.turn && gait === 'stand') {
       // 转向途中就压低脖子看光点，落地后不用先恢复直立再低头。
       const play = this.state === 'play'
-      const walk = this.state === 'wander' || this.state === 'bed'
-      if (play || walk) {
+      if (play || this.walking) {
         const up = play && !this.high && this.wantsHigh
         // 台面狭窄，身体对准下一步，眼睛仍看着爪子要拍的点。
         if (play && this.high && this.wantsHigh) {
@@ -618,7 +660,7 @@ class Companion {
     } else if (this.state === 'pet') {
       const happy = 1 - ease(this.clock - this.pat, 1.04, 1.86)
       const nuzzle = happy * sin(this.age * 6)
-      p.squint[0] = happy * ease(this.age, 0, .09)
+      p.squint[0] = ease(this.age, 0, .085) * (1 - ease(this.clock - this.pat, 1.28, 1.42))
       p.expression = [0, .52 * happy]
       p.angles[1] -= .24 * happy
       p.angles[2] += .19 * this.side * happy + .066 * nuzzle
@@ -657,7 +699,7 @@ class Companion {
       return this.mood === 'impatient' ? '有点不耐烦' : '盯住光点'
     }
     return {
-      wait: '等你摸摸', wander: '四处逛逛', look: '竖起耳朵', wash: '舔爪洗脸', bed: '去找睡窝',
+      toBowl: '去吃饭', eat: '吃饭中', wait: '等你摸摸', wander: '四处逛逛', look: '竖起耳朵', wash: '舔爪洗脸', bed: '去找睡窝',
       nest: '准备趴下', sleep: '打盹中', wake: '伸个懒腰', pet: '蹭蹭你的手', proud: '得意洋洋'
     }[this.state]
   }

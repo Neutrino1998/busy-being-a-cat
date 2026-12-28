@@ -20,6 +20,10 @@ function buildRig(p, angle, time, thickness = 1, blend = 1, elevation = .038) {
   const alert = max(p.bow[0], p.travel[0], p.rest[0])
   const open = 1 - max(blink * (1 - ease(alert, 0, .25)) * (1 - ease(p.expression[1], .05, .5)), clamp(p.squint[0], 0, 1))
   return {
+    paws: ['foreL', 'foreR', 'hindL', 'hindR'].map(key => {
+      const [x, y, z] = p[key].at(-1)
+      return [...project([x, 0, z]).slice(0, 2), y]
+    }),
     skin: palette(CAT.bind, rig), view: basis.map(project), axes: rig.Head.axes.map(v => project(unit(v))),
     contact: ease(p.rest[0], .03, .24), head, headScale: Math.hypot(...rig.Head.axes[0]), bones, bounds,
     flutter: clamp(.056 * p.cloth[0] - .009 * p.cloth[1], -.09, .56), props: [p.dish[0], p.tongue[0]], pupils: [...p.pupils, open], expression: p.expression, seated: p.seated[0]
@@ -36,10 +40,14 @@ uniform mat4 skin[${CAT.bind.length}];
 uniform mat3 view;
 uniform vec3 camera;
 uniform vec2 size, props;
+uniform vec3 bowl;
 uniform float flutter, contact;
-uniform bool castShadow;
+uniform bool castShadow, projectSun;
+uniform float baseHeight;
+${sunSpace}
 out vec3 N, local, influence;
 out vec2 info;
+out vec3 gardenPosition;
 vec3 tint(float id) {
   return .57+.27*cos(2.4*id+vec3(0.,2.,4.));
 }
@@ -49,6 +57,24 @@ void main(){
   for(int i=0;i<4;i++){
     m+=skin[int(ids[i])]*weights[i];
     influence+=tint(ids[i])*weights[i];
+  }
+  // 旋制木碗固定在小院，和猫共享俯角和深度，不随骨骼平移或转身。
+  if(surface.x>=15.){
+    if(bowl.x<=0.||castShadow){gl_Position=vec4(2.,2.,2.,1.);return;}
+    mat2 tilt=mat2(view[1].yz,-view[1].z,view[1].y);
+    // 同一颗猫粮的顶点共用一个进食阈值，吃完直接移走整颗。
+    if(surface.x==16.&&bowl.z>=surface.y){gl_Position=vec4(2.,2.,2.,1.);return;}
+    vec3 grain=position;
+    if(surface.x==16.)grain.y-=bowl.z*3.;
+    vec3 p=vec3(grain.x,tilt*grain.yz);
+    p.z+=clamp((camera.y-bowl.y)/camera.z/view[1].z,-125.,125.);
+    gl_Position=vec4((p.xy*camera.z+bowl.xy)*2./size-1.,-p.z/200.,1.);
+    gardenPosition=inYard((p.xy*camera.z+bowl.xy)/size,grain.y*camera.z*10./size.y);
+    if(projectSun)gl_Position=vec4(atSun(gardenPosition)*2.-1.,1.);
+    N=vec3(normal.x,tilt*normal.yz);
+    local=position;
+    info=surface;
+    return;
   }
   vec3 v=position;
   // 三角巾的下摆绕领口折起。绑定坐标里的上沿和围脖保持贴合。
@@ -84,6 +110,8 @@ void main(){
     p.z=-198.;
   }
   gl_Position=vec4((p.xy*camera.z+camera.xy)*2./size-1.,-p.z/200.,1.);
+  gardenPosition=inYard((p.xy*camera.z+camera.xy)/size,baseHeight+world.y*camera.z*10./size.y);
+  if(projectSun)gl_Position=vec4(atSun(gardenPosition)*2.-1.,1.);
   N=view*transpose(inverse(mat3(m)))*n;
   local=position;
   info=surface;
@@ -97,7 +125,7 @@ uniform mat3 face;
 uniform vec3 center,eyes;
 uniform vec2 expressionParams;
 uniform float shading;
-uniform bool castShadow, veranda;
+uniform bool castShadow, veranda, painted;
 uniform vec2 size;
 uniform float time;
 uniform int layer;
@@ -112,6 +140,9 @@ float lid(vec2 q, float h){
 
 // 表情只着色头部三角形。用随头转动的切平面校正椭圆，低头时眼睛仍保持圆润。
 vec3 expression(vec3 fur){
+  // 小院里让瞳孔和睑线随脸部一起受光。用明度差保持轮廓，夜间不混入暖色描边。
+  vec3 pupilInk=painted?fur*.60:vec3(31,30,27)/255.;
+  vec3 lidInk=painted?fur*.34:ink;
   vec3 p=face*(local-center);
   float turn=atan(face[0].z,face[2].z);
   float shift=sign(turn)*(.18*smoothstep(0.,.85,abs(turn))+.27*smoothstep(.86,1.57,abs(turn)));
@@ -130,7 +161,7 @@ vec3 expression(vec3 fur){
     float width=mix(.59,1.,smoothstep(.43,.89,facing));
     vec2 q=vec2(dot(delta,vec2(up.y,-up.x))/width,dot(delta,up));
     q.x/=1.-.3*edge;
-    float shut=1.-eyes.z;
+    float shut=painted?smoothstep(.22,.8,1.-eyes.z):1.-eyes.z;
     float frown=expressionParams.x*(1.-shut);
     // 上睑沿弧线落下，下睑只微微抬起。闭合时两条弧在原来的眼角汇合。
     float upper=mix(9.-6.*frown,-6.35,shut);
@@ -143,14 +174,48 @@ vec3 expression(vec3 fur){
     float radius=clamp(6.7+expressionParams.y,5.7,8.28);
     gaze*=min(1.,min(1.78,8.76-radius)/max(.01,length(gaze)));
     float iris=length(q-gaze)-radius;
-    vec3 inside=mix(vec3(255,247,227)/255.,vec3(31,30,27)/255.,fill(iris));
+    vec3 inside=mix(vec3(255,247,227)/255.,pupilInk,fill(iris));
     // 合上后保留整段下眼缘。眼角用弧的端点距离封圆。
     vec2 v=vec2(abs(q.x),q.y-3.2);
     float arc=v.y*9.+v.x*3.2>0.?length(v-vec2(9.,-3.2)):abs(length(v)-length(vec2(9.,3.2)));
-    float stroke=mix(d-1.2,arc-.92,smoothstep(.85,1.,shut));
-    fur=mix(fur,mix(ink,inside,fill(d)*smoothstep(.08,.27,eyes.z)),fill(stroke));
+    float stroke=mix(d-(painted?.35:1.2),arc-.92,smoothstep(.85,1.,shut));
+    fur=mix(fur,mix(lidInk,inside,fill(d)*smoothstep(.08,.27,painted?1.-shut:eyes.z)),fill(stroke));
   }
   return fur;
+}
+
+in vec3 gardenPosition;
+${yardLights}
+vec3 celLight(vec3 albedo, int id){
+  vec3 p=gardenPosition;
+  float lit=smoothstep(.03,.97,shade(p,6.5));
+  float lampLight=localGlow(p);
+  vec3 exposure=sky+lit*key*.86+lampLight*vec3(.78,.405,.155);
+  // Same swatch everywhere, including the underside, ears, legs and tail.
+  vec3 c=vec3(.172,.165,.162)*exposure+vec3(.031,.029,.032);
+  if(id==3||id==9)c=vec3(.782,.462,.234)*exposure;
+  if(id==14)c=albedo*exposure;
+  if(id==15){
+    vec3 wood=vec3(.739,.358,.188);
+    float r=length(local.xz);
+    if(local.y<2.)wood=vec3(.385,.181,.121);
+    if(local.y>12.3)wood=vec3(1.,.78,.5);
+    else if(r<16.65)wood=vec3(.41,.21,.123);
+    // A single inlay on the belly of the bowl.
+    if(local.z>17.){
+      vec2 q=local.xy-vec2(.5,7.);
+      float fish=min(length(q*vec2(.52,1.))-2.12,max(abs(q.x+5.1)-1.56,abs(q.y)+q.x*.6+1.92));
+      wood=mix(wood,vec3(1.,.85,.563),fill(fish));
+    }
+    c=wood*exposure;
+  }
+  if(id==16)c=mix(vec3(.41,.212,.132),vec3(.74,.433,.20),info.y)*exposure;
+  c=mix(albedo,c,shading);
+  if(laser.x>0.){
+    vec3 delta=beamDelta(p);
+    c+=vec3(.51,.043,.016)*(.75+.25*dusk)*exp(-22.*dot(delta,delta));
+  }
+  return c;
 }
 void main(){
   // 250 只标记影子，后处理时仍视作背景，不给影子描边。
@@ -165,7 +230,11 @@ void main(){
   if(id==13)base=vec3(202,119,55);
   if(id==14)base=vec3(234,128,120);
   vec3 c=base/255.*(1.-shading*(1.-band)*.095);
-  if(veranda){
+  if(painted){
+    if(id==15)base=vec3(172,102,58);
+    if(id==16)base=vec3(159,81,33);
+    c=celLight(base/255.,id);
+  }else if(veranda){
     float sun=dot(n,vec3(-.72,.68,-.14));
     float rim=smoothstep(.51,.94,sun)*(1.-smoothstep(.09,.52,n.z));
     // 林隙投下的光带固定在廊上，猫走过时迎光面才会亮起来。
@@ -182,7 +251,12 @@ void main(){
     c+=shading*(vec3(.003,.016,.034)+sky*(vec3(.035,.044,.052)+sunlight*vec3(.101,.067,.029))+reflected*.51+fleck*.031);
     c=mix(c,vec3(1.,.76,.39),shading*rim*(.5+.33*sunlight+.31*fleck));
   }
-  if(id==2)c=expression(c);
+  if(id==2){
+    c=expression(c);
+    if(painted)c*=mix(vec3(1.),vec3(.80,.80,.862),dusk*smoothstep(.5,.85,c.r));
+  }
+  // 251 表示场景道具，保留深度遮挡，外缘与木台一样不勾黑线。
+  if(id>=15&&layer==3){color=vec4(c,251./255.);return;}
   if(id>10)id=id==11?3:9;
   if(layer==1)c=vec3(.88,.82,.70);
   if(layer==2)c=influence*(.82+.18*band);
@@ -201,8 +275,9 @@ void main(){
 const outlineFS = `#version 300 es
 precision highp float;
 uniform highp sampler2D paint, depth;
-uniform float radius, seated;
+uniform float radius, seated, contactWidth;
 uniform float shadowOpacity;
+uniform bool painted;
 uniform vec2 edge;
 uniform vec3 origin;
 uniform int samples;
@@ -218,24 +293,43 @@ vec4 sunEdge(ivec2 pos){
     if(int(texelFetch(paint,q,0).a*255.+.5)%10==0)normal+=d;
   }
   float sun=smoothstep(.45,2.28,dot(normal,vec2(-.72,.68)));
+  if(painted)return vec4(.14,.12,.13,1.);
   return vec4(mix(vec3(.105,.080,.090),vec3(.56,.36,.19),sun),1.);
 }
 vec4 sampleAt(ivec2 pos){
   vec4 pixel=texelFetch(paint,pos,0);
   int code=int(pixel.a*255.+.5);
+  if(code==253)return vec4(pixel.rgb,1.);
   int id=code%10;
   vec4 surface=id==0?vec4(0.):vec4(pixel.rgb,1.);
-  if(radius<.01)return surface;
+  // Only the farther side of an overlap receives a short, soft contact shadow.
+  // Flat areas share exactly one fur color, whatever the underlying bone.
+  if(painted&&id>0&&code<250&&id!=3&&id!=9){
+    float baseZ=texelFetch(depth,pos,0).r;
+    float occlusion=0.;
+    for(int i=0;i<12;i++){
+      float a=float(i)*2.39996;
+      float r=sqrt((float(i)+.5)/12.);
+      ivec2 q=pos+ivec2(round(vec2(cos(a),sin(a))*r*contactWidth));
+      int neighbor=int(texelFetch(paint,q,0).a*255.+.5);
+      if(neighbor==253||neighbor%10==id)continue;
+      float dz=(baseZ-texelFetch(depth,q,0).r)*400.;
+      occlusion+=smoothstep(3.5,10.,dz)*(1.-r*.60);
+    }
+    surface.rgb*=1.-min(.30,occlusion*.073);
+  }
+  if(radius<.01||code==251)return surface;
   float z=texelFetch(depth,pos,0).r;
+  vec4 line=painted?vec4(.126,.061,.052,1.):vec4(ink,1.);
   for(int j=0;j<8;j++){
     float t=float(j)*.78539816;
     ivec2 q=pos+ivec2(round(vec2(cos(t),sin(t))*radius));
     int adjacent=int(texelFetch(paint,q,0).a*255.+.5);
-    int other=adjacent%10;
-    if(id==other)continue;
+    int other=adjacent==253?0:adjacent%10;
+    if(id==other||(id==0&&adjacent==251))continue;
     float gap=abs(texelFetch(depth,q,0).r-z)*400.;
     if(id==0||other==0)return shadowOpacity<0.?vec4(ink,1.):sunEdge(pos);
-    if(id==2||other==2||id==3||other==3||id==9||other==9)return vec4(ink,1.);
+    if(id==2||other==2||id==3||other==3||id==9||other==9)return line;
     // 尾根同时穿过髋部和大腿，保留两侧轮廓，不给根部画封口线。
     if(id==8||other==8){
       if((id==8?code:adjacent)/10<8)continue;
@@ -246,7 +340,7 @@ vec4 sampleAt(ivec2 pos){
       float join=limb<6?1.55:mix(1.25,5.8,seated);
       if(along<join||gap<.3)continue;
     }
-    return vec4(ink,1.);
+    return line;
   }
   return surface;
 }
@@ -276,7 +370,7 @@ void main(){
 function withProps(body, index) {
   const points = [], faces = []
   const first = body.length / 40, head = CAT.bind.findIndex(b => b[0] === 'Head')
-  function lathe(id, center, profile, n = 40, depth = 1) {
+  function lathe(id, center, profile, n = 40, depth = 1, portion = 0) {
     const base = first + points.length
     profile.forEach(([radius, y], j) => {
       const a = profile[max(0, j - 1)], b = profile[min(profile.length - 1, j + 1)]
@@ -284,7 +378,7 @@ function withProps(body, index) {
         const u = TAU * i / n, h = b[1] - a[1]
         const normal = unit([sin(u) * h, a[0] - b[0], cos(u) * h / depth])
         const pos = add(center, [radius * sin(u), y, radius * cos(u) * depth])
-        points.push({ pos, normal, id })
+        points.push({ pos, normal, id, portion })
         if (j) {
           const x = base + j * n + i, z = base + j * n + (i + 1) % n
           faces.push(x - n, z - n, x, x, z - n, z)
@@ -300,14 +394,23 @@ function withProps(body, index) {
     lathe(13, [r * cos(t), 10.9 - .15 * i, 61 + r * sin(t)], [[0, -3], [4, 0], [3, 2.3], [0, 3.4]], 9)
   }
   lathe(14, add(CAT.bind[head][1], [0, -12, 21]), [[0, -5], [2.9, -4], [3.6, 0], [3.4, 4], [0, 5]], 20, .65)
+  // 小院的浅木碗有独立的圈足、弧形内壁和卷口。食物堆在碗底上方。
+  lathe(15,[0,0,0],[[0,.5],[21,.5],[22,0],[25,0],[25.7,.6],[25.7,1.5],[25.3,2],[24.6,2],
+    [24.6,2.55],[20.1,12.1],[20.1,13.15],[19.5,13.9],[17.2,13.9],[16.45,13.15],[16,10],
+    [14.2,6.3],[13.1,5.4],[0,5.4]],64)
+  for (let i = 0; i < 67; i++) {
+    const r = Math.sqrt(i) * 1.68, a = i * 2.4
+    lathe(16, [r * cos(a), 14 - r * .14 + 1.2 * sin(5 * a), r * sin(a)],
+      [[0,-2.4],[2,-1.4],[2.15,.74],[1.2,1.58],[0,1.65]], 6, .92, (1 + (i * 17) % 67) / 67)
+  }
   const vertices = new Uint8Array(body.length + 40 * points.length)
   vertices.set(body)
   const floats = new Float32Array(vertices.buffer)
-  points.forEach(({ pos, normal, id }, i) => {
+  points.forEach(({ pos, normal, id, portion }, i) => {
     const offset = first + i
     floats.set([...pos, ...normal], offset * 10)
     vertices.set([head, 0, 0, 0, 255, 0, 0, 0], offset * 40 + 24)
-    floats.set([id, 0], offset * 10 + 8)
+    floats.set([id, portion], offset * 10 + 8)
   })
   const indices = new Uint16Array(index.length + faces.length)
   indices.set(index)
@@ -375,10 +478,13 @@ function makeRenderer(canvas) {
     }
     if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw Error('Incomplete framebuffer')
   }
+  const yard = makeYard(gl, program, buffer, skinVS)
+  gl.useProgram(mesh.id)
+  gl.uniform1i(mesh.shadeMap, 2)
   gl.disable(gl.DITHER)
   gl.useProgram(post.id)
   gl.uniform1i(post.depth, 1)
-  return (frame, layer, camera, shading, stroke, sun) => {
+  return (frame, layer, camera, shading, stroke, sun, life) => {
     const { width, height } = canvas
     const samples = width * height < 850000 ? 2 : 1
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
@@ -386,7 +492,16 @@ function makeRenderer(canvas) {
     gl.viewport(0, 0, w, h)
     gl.enable(gl.DEPTH_TEST)
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
+    const painted = !!life && layer === 3
+    const cam = scaleBy(camera, samples)
+    const bowl = life ? scaleBy(life.bowl, samples) : [0, 0]
+    const base = painted
+      ? ((sun.high ? deck.top - deck.depth : 0) + (camera[1] - sun.ground) / height) * 10 / Math.cos(yardPitch)
+      : 0
+    const laser = life?.laser ?? [-1, -1, 0]
+    if (painted) yard.render(life.light, frame, cam, bowl, life.eaten, base, laser, w, h, fbo, idx, triangles)
     gl.useProgram(mesh.id)
+    if (painted) yard.lighting(mesh, life.light)
     gl.uniformMatrix4fv(mesh.skin, false, frame.skin)
     gl.uniformMatrix3fv(mesh.view, false, frame.view.flat())
     gl.uniformMatrix3fv(mesh.face, false, frame.axes.flat())
@@ -401,14 +516,18 @@ function makeRenderer(canvas) {
     gl.uniform1f(mesh.shading, shading)
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, triangles)
     gl.uniform1i(mesh.veranda, !!sun)
-    if (sun?.opacity > 0) {
+    gl.uniform1i(mesh.painted, painted)
+    gl.uniform1f(mesh.baseHeight, base)
+    gl.uniform3fv(mesh.bowl, [...bowl, life?.eaten ?? 0])
+    gl.uniform3fv(mesh.laser, laser)
+    if (!painted && sun?.opacity > 0) {
       gl.uniform1i(mesh.castShadow, 1)
       gl.uniform3f(mesh.camera, camera[0] * samples, sun.ground * samples, camera[2] * samples)
       gl.drawElements(gl.TRIANGLES, idx.length, gl.UNSIGNED_SHORT, 0)
       gl.uniform1i(mesh.castShadow, 0)
     }
     if (sun) gl.uniform1f(mesh.time, sun.time)
-    gl.uniform3fv(mesh.camera, scaleBy(camera, samples))
+    gl.uniform3fv(mesh.camera, cam)
     if (layer === 1) {
       gl.enable(gl.POLYGON_OFFSET_FILL)
       gl.polygonOffset(1, 1)
@@ -424,9 +543,11 @@ function makeRenderer(canvas) {
     gl.disable(gl.DEPTH_TEST)
     gl.viewport(0, 0, width, height)
     gl.useProgram(post.id)
-    gl.uniform1f(post.radius, layer === 3 ? stroke * camera[2] * samples * .5 : 0)
+    gl.uniform1i(post.painted, painted)
+    gl.uniform1f(post.radius, layer === 3 ? stroke * camera[2] * samples * (painted ? .42 : .5) : 0)
     gl.uniform1f(post.seated, frame.seated)
-    gl.uniform1f(post.shadowOpacity, sun?.opacity ?? -1)
+    gl.uniform1f(post.contactWidth, camera[2] * samples * 4.6)
+    gl.uniform1f(post.shadowOpacity, painted ? 0 : sun?.opacity ?? -1)
     if (sun) {
       gl.uniform3f(post.origin, camera[0], sun.ground, camera[2])
       gl.uniform2f(post.edge, sun.high ? width * deck.left : 0, sun.high ? height * (deck.floor + deck.top - deck.depth) : 0)

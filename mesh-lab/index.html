@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>黑猫网格实验室 · ArtifactFlow</title>
   <link rel="stylesheet" href="../motion-lab/style.css">
+  <link rel="stylesheet" href="yard.css">
   <script defer src="../motion-lab/math.js"></script>
   <script defer src="model.js"></script>
   <script defer src="skeleton.js"></script>
@@ -12,6 +13,9 @@
   <script defer src="activities.js"></script>
   <script defer src="ledge.js"></script>
   <script defer src="companion.js"></script>
+  <script defer src="garden.js"></script>
+  <script defer src="sunshine.js"></script>
+  <script defer src="daylight.js"></script>
   <script defer src="renderer.js"></script>
   <script defer src="../motion-lab/app.js"></script>
 </head>
@@ -78,6 +82,17 @@
           </div>
         </div>
         <p id="error" role="alert" hidden>当前浏览器没有成功启动 WebGL2。请使用支持硬件加速的新版 Safari 或 Chrome。<a href="../base/demo.html">查看 SVG 版</a></p>
+      </div>
+      <div id="dayPanel" hidden role="group" aria-label="小院光照">
+        <button id="plain" aria-pressed="false">平光</button>
+        <button data-hour="7">清晨</button>
+        <button data-hour="12.5">正午</button>
+        <button data-hour="15.5">午后</button>
+        <button data-hour="17.7">日落</button>
+        <button data-hour="20">入夜</button>
+        <input id="dayClock" type="range" min="360" max="1200" step="1" value="930" aria-label="小院时间">
+        <output for="dayClock" id="dayReadout">15:30</output>
+        <button id="playDay" aria-pressed="false">播放一天</button>
       </div>
       <div class="expanded" id="actions" role="group" aria-label="选择动作">
         <button data-action="life" aria-pressed="true"><canvas></canvas>陪伴</button>
@@ -194,10 +209,12 @@
     <h3>09　它在盯什么？</h3>
     <p>在「陪伴」里点一下猫前方的地板。它会先盯住光点，再压低肩膀扑过去。看眼睛里那圈浅色，锁定时变窄，拍到后又慢慢变宽。着色器分别控制黑瞳的大小和位置，所以眼眶能留在原处。</p>
     <p>按住空地来回拖，趁它抬爪时移开光点。连续扑空，它会先甩尾，接着才生气。松手让它拍到，或划过头顶哄哄它。停下来一会儿，它会自己巡视、洗脸，轮流在高台和地板睡觉。画布获得焦点后，按 M 摸头，左右方向键逗猫，上下方向键把光点移到高台或地板。</p>
+    <p>点左前方的木碗，或在画布上按 F 添粮。它会从木台跳下来，走到碗边，吃完再洗脸。碗固定在院子里，吃饭时猫会自己调整朝向。</p>
     <h3>10　猫怎么走进画里？</h3>
-    <p>「陪伴」和「跳高台」里的木廊先在 Blender 里搭好，正交相机决定木台在画面里的位置。根据这个构图画出森林、木纹和树影，再把绘景从相机方向投回模型。机位固定，浏览器只需加载一张渲染好的背景图。</p>
-    <p>用 0.25× 播放「跳高台」，留意耳尖的暖光和木板上的影子。显卡把猫当前的网格沿光线投到脚下，尾巴一动，影子也跟着变。腾空时影子变淡，落到木台上时，影子会在台沿收住。</p>
-    <p class="ref"><a href="mascot.blend" download>下载黑猫模型</a> · <a href="veranda.blend" download>下载木廊场景</a> · <a href="../motion-lab/index.html">对比距离场版</a>。技术参考 <a href="https://github.com/brocketdesign/cat-cursor" target="_blank" rel="noreferrer">Cat Cursor ↗</a> 和 <a href="https://web.cs.ucdavis.edu/~neff/papers/CAT_MiG.pdf#page=6" target="_blank" rel="noreferrer">家猫动画论文 ↗</a>，造型来自 <a href="../base/mascot-rig.svg">ArtifactFlow 黑猫原画</a>。</p>
+    <p>「陪伴」的小院在 Blender 中建模。拖动时间轴，观察树影、猫和长凳的投影怎样一起转动。暂停猫的动作后也可以点「播放一天」。按 1 切到平光，按 2 恢复日照。</p>
+    <p>显卡从太阳方向分别记录院子和活动物体的深度。黑猫各部位使用同一种毛色，走进树荫时和地砖一起变暗。光点落在石板或木台上，猫爪遮住它时，爪边会映出红光。</p>
+    <p>「跳高台」沿用固定机位的木廊绘景。用 0.25× 播放「跳高台」，留意耳尖的暖光和木板上的影子。显卡把猫当前的网格沿光线投到脚下，尾巴一动，影子也跟着变。腾空时影子变淡，落到木台上时，影子会在台沿收住。</p>
+    <p class="ref"><a href="mascot.blend" download>下载黑猫模型</a> · <a href="yard.blend" download>下载小院模型</a> · <a href="veranda.blend" download>下载木廊场景</a> · <a href="../motion-lab/index.html">对比距离场版</a>。技术参考 <a href="https://github.com/brocketdesign/cat-cursor" target="_blank" rel="noreferrer">Cat Cursor ↗</a> 和 <a href="https://web.cs.ucdavis.edu/~neff/papers/CAT_MiG.pdf#page=6" target="_blank" rel="noreferrer">家猫动画论文 ↗</a>，造型来自 <a href="../base/mascot-rig.svg">ArtifactFlow 黑猫原画</a>。</p>
     </section>
   </dialog>
 </body>

@@ -134,9 +134,9 @@ class Ledge {
 }
 
 // 只更新空气里的浮尘和落点提示，静态绘景不需要逐帧重画。
-function drawVeranda(scale, climbing) {
+function drawVeranda(scale) {
   const c = scenery.getContext('2d')
-  const t = climbing ? ledge.clock : companion.clock
+  const t = ledge.clock
   c.setTransform(ratio, 0, 0, ratio, 0, 0)
   c.clearRect(0, 0, width, height)
   c.fillStyle = '#ffefb2'
@@ -150,7 +150,7 @@ function drawVeranda(scale, climbing) {
     c.fill()
   }
   c.globalAlpha = 1
-  if (!climbing || ledge.elapsed !== null || ledge.target === ledge.high) return
+  if (ledge.elapsed !== null || ledge.target === ledge.high) return
   const high = ledge.target
   const x = width * deck.left + (high ? 67 : -127) * scale
   const y = height - floorY() - (high ? height * deck.top : 0) - (10 + 2 * sin(6 * t)) * scale

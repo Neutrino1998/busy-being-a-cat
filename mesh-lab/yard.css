@@ -1,0 +1,24 @@
+#dayPanel:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  border-radius: 16px;
+  background: #efe9df;
+}
+#dayPanel button { flex: 1; white-space: nowrap; padding: 4px 7px; min-height: 32px; border-radius: 10px; font-size: 13px; color: #685548 }
+#dayPanel button:hover { background: #fffaf1 }
+#dayPanel button[aria-pressed=true], #dayPanel #playDay { color: #fff8e8; background: #43372f }
+#dayPanel #playDay { padding-inline: 12px }
+#dayPanel #dayClock { flex: 3; min-width: 70px; height: 24px }
+#dayReadout { min-width: 45px; text-align: center; font-size: 14px; font-variant-numeric: tabular-nums; color: #553c2b }
+#stage.life #hint { color: #493831; text-shadow: none; background: #fffaf0dd; border-radius: 15px; padding: 4px 10px }
+#stage.yard .ground, #stage.yard #spot { display: none }
+#stage.life.feeding { cursor: pointer }
+@media (max-width: 680px), (min-width: 861px) and (max-width: 1100px) {
+  #dayPanel:not([hidden]) { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)) }
+  #dayPanel #dayClock { grid-column: span 3; width: 100% }
+  #dayPanel #playDay { grid-column: span 2 }
+  #dayPanel button { font-size: 12px; min-height: 30px; padding: 4px }
+  #dayPanel #plain, #dayPanel [data-hour] { order: 1 }
+}
