@@ -69,19 +69,30 @@ function solvePose(control) {
   const travel = clamp(p.travel[0], 0, 1)
   const neck = scaleBy(unit(difference(p.head, p.chest)), neckLength)
   p.head = mix(p.head, add(p.chest, neck), travel)
+  // 翻到侧面时，沿地面法线收起下面那只爪子。在解肘膝之前修正，保证骨长不变。
+  function clearFloor(point, pad, root, twist) {
+    if (!twist) return point
+    const up = [sin(twist), cos(twist), 0]
+    const height = root[1] + dot(up, difference(point, root)) + min(0, dot(up, pad))
+    return add(point, scaleBy(up, max(0, 5.6 - height)))
+  }
   for (const side of [-1, 1]) {
     const front = side < 0 ? 'foreL' : 'foreR', back = side < 0 ? 'hindL' : 'hindR'
-    const [shoulder, wrist, paw] = control[front]
+    const [shoulder, wristGoal, paw] = control[front]
+    const frontPad = scaleBy(unit(paw), frontPawLength)
+    const wrist = clearFloor(wristGoal, frontPad, p.chest, p.recline[2])
     const up = side > 0 ? clamp(p.lift[0], 0, 1) : 0
     const pole = mix([side * (.08 + .16 * p.seated[0]), -.24, -1], [.1, -1, .22], up)
     p[front] = jointChain(shoulder, wrist, pole, frontSegments)
-    p[front].push(add(wrist, scaleBy(unit(paw), frontPawLength)))
-    const [thigh, ankle, heel, toe] = control[back]
+    p[front].push(add(wrist, frontPad))
+    const [thigh, ankleGoal, heel, toe] = control[back]
+    const backPad = scaleBy(unit(toe), hindPawLength)
+    const ankle = clearFloor(ankleGoal, backPad, p.hip, p.recline[1])
     const hock = add(ankle, scaleBy(unit(heel), 12))
     // 坐下时膝向前，跗部贴地向后。蜷睡时两膝随骨盆一起转向。
     const knee = yaw([side * .07, -.18, 1], sleepingHipYaw * p.rest[0])
     p[back] = jointChain(thigh, hock, knee, hindSegments)
-    p[back].push(ankle, add(ankle, scaleBy(unit(toe), hindPawLength)))
+    p[back].push(ankle, add(ankle, backPad))
   }
   return p
 }
@@ -126,7 +137,7 @@ function controls(action, time, phase, look, turn, focus) {
     cloth: [.55 * breath, 0],
     lift: [raise],
     bow: [bow],
-    tongue: [0], dish: [0], rest: [0],
+    tongue: [0], dish: [0], rest: [0], recline: [0, 0, 0],
     expression: [0, 0],
     squint: [stretch ? hold(s, 1.98, 2.115, 2.72, 2.91) : 0],
     tail: greeting
@@ -433,7 +444,8 @@ class Animator {
     for (const leg of [c.foreL, c.foreR, c.hindL, c.hindR]) {
       const length = leg.length === 3 ? frontPawLength : hindPawLength
       const floor = focus ? 5.5 - length * unit(leg.at(-1))[1] : 6
-      leg[1][1] = max(6, floor, leg[1][1])
+      // 翻身时这里仍是胸廓、骨盆的局部坐标，爪子可以越过站姿的地平面。
+      leg[1][1] = max(max(6, floor) - 22 * c.recline[0], leg[1][1])
     }
     for (const point of c.tail) point[1] = max(5, point[1])
     this.pose = solvePose(c)

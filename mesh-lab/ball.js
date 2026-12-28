@@ -1,0 +1,84 @@
+// 速度和接触法线都在 Blender 的 XY 地面求解，最后才压缩纵深投到屏幕。
+class YardBall {
+  x = 6.38
+  y = 3.56
+  r = .335
+  vx = 0
+  vy = 0
+  seam = unit([.6, .78, .28])
+
+  screen(w, h) {
+    return [this.x * w / 12, this.y * h * sin(yardPitch) / 10, this.r * w / 12]
+  }
+
+  push(x, y) {
+    this.vx += x
+    this.vy += y
+    const limit = max(1, Math.hypot(this.vx, this.vy) / 13)
+    this.vx /= limit
+    this.vy /= limit
+  }
+
+  // 先推出重叠部分。只对朝内的法向速度施加反冲，保留沿边滚动的分量。
+  contact(nx, ny, depth) {
+    if (depth <= 0) return
+    this.x += nx * depth
+    this.y += ny * depth
+    const inward = nx * this.vx + ny * this.vy
+    if (inward >= 0) return
+    this.vx -= 1.69 * inward * nx
+    this.vy -= 1.69 * inward * ny
+  }
+
+  circle(x, y, r) {
+    const dx = this.x - x, dy = this.y - y
+    const d = Math.hypot(dx, dy)
+    if (d < this.r + r) this.contact(dx / d, dy / d, this.r + r - d)
+  }
+
+  box([left, bottom, right, top], angle = 0, origin = 0) {
+    const c = cos(angle), s = sin(angle)
+    const u = c * this.x + s * (this.y - origin)
+    const v = -s * this.x + c * (this.y - origin)
+    const a = clamp(u, left, right), b = clamp(v, bottom, top)
+    this.circle(c * a - s * b, s * a + c * b + origin, 0)
+  }
+
+  resolve() {
+    const { angle, origin, step, pots, bed, bench } = yardBounds
+    const [bx, by] = bowlCenter()
+    // 底边给播放条留出可点按的空间。墙角和相邻物体需要重复消除穿透。
+    for (let i = 0; i < 6; i++) {
+      const x = this.x, y = this.y
+      this.contact(1, 0, this.r + .1 - this.x)
+      this.contact(-1, 0, this.x + this.r - 11.9)
+      this.contact(0, 1, this.r + 2.46 - this.y)
+      this.contact(sin(angle), -cos(angle), this.r - this.x * sin(angle) + (this.y - origin) * cos(angle))
+      this.box(step, angle, origin)
+      this.box(bed, angle, origin)
+      // 台后和花盆之间的窄缝小于一只猫的站位，挡住会把球引到桌面投影里的路径。
+      this.box([bench[0] - .1, bench[1], bench[2], bench[3] + 2 * this.r])
+      for (const pot of pots) this.circle(...pot)
+      this.circle(12 * bx / width, 10 * by / height / sin(yardPitch), 25.7 * chaseSize() * 12 / width)
+      if (x === this.x && y === this.y) break
+    }
+  }
+
+  step(dt) {
+    const speed = Math.hypot(this.vx, this.vy)
+    if (!speed) return
+    const x = this.x, y = this.y
+    this.x += this.vx * dt
+    this.y += this.vy * dt
+    this.resolve()
+    const drag = max(0, speed - (1.82 + .34 * speed) * dt) / speed
+    this.vx *= drag
+    this.vy *= drag
+    // 无滑动滚动。用实际位移而非计时器旋转条纹，反弹时旋转轴也跟着改变。
+    const dx = this.x - x, dy = this.y - y, d = Math.hypot(dx, dy)
+    if (d < .000001) return
+    const axis = [-dy / d, 0, -dx / d], a = d / this.r
+    this.seam = add(add(scaleBy(this.seam, cos(a)), scaleBy(cross(axis, this.seam), sin(a))),
+      scaleBy(axis, dot(axis, this.seam) * (1 - cos(a))))
+  }
+}

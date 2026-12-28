@@ -18,7 +18,7 @@ vec3 beamDelta(vec3 p){
   return p-inYard(laser.xy,laser.z*10./pitch.y);
 }
 uniform float dusk;
-const vec3 lamp=vec3(1.17,11.36,2.66);
+const vec3 lamp=vec3(${porchLamp.join(',')});
 const vec3 glass=vec3(6.69,14.05,2.51);
 float shade(vec3 pos,float width){
   vec3 q=atSun(pos);
@@ -37,6 +37,16 @@ float localGlow(vec3 p){
   vec3 b=(p-glass)*vec3(.42,.45,.57);
   return dusk*(1.28/(1.+dot(a,a))+.84/(1.+dot(b,b)));
 }
+// 主光照亮石板中央，天光给背光面留一层冷色。用院子坐标固定光区，猫穿过时也会变色。
+vec3 courtyardLight(vec3 p, float sun){
+  float day=smoothstep(.13,.35,key.r);
+  vec2 d=(p.xy-vec2(5.45,5.95))*vec2(.14,.135);
+  float opening=1.-smoothstep(.18,1.26,dot(d,d));
+  float cool=day*(1.-smoothstep(.02,.78,sun));
+  vec3 ambient=sky*mix(vec3(1.),vec3(.80,.91,1.09),cool);
+  vec3 direct=key*sun*(1.+day*(opening-.32)*.21);
+  return ambient+direct-day*(1.-opening)*(ambient*vec3(.14,.095,.05)+direct*.24);
+}
 `
 const yardVS = `#version 300 es
 layout(location=0) in vec3 vertex;
@@ -47,13 +57,32 @@ layout(location=4) in vec4 row2;
 layout(location=5) in vec4 paint;
 ${sunSpace}
 uniform bool projectSun;
+uniform float windRoot;
+uniform vec2 breeze;
 out vec3 position, N;
+out vec2 shape;
 flat out vec4 pigment;
 void main(){
   vec4 p=vec4(vertex,1.);
   position=vec3(dot(p,row0),dot(p,row1),dot(p,row2));
+  // 同一位置的枝、叶和花瓣共用形变。相机和太阳看到同一棵随风弯曲的树。
+  if(windRoot>0.){
+    float h=max(0.,position.z-windRoot);
+    float phase=dot(position.xy,vec2(.58,.29))+.36*h;
+    float t=breeze.x;
+    float sway=.62*sin(2.21*t-phase)+.29*sin(3.45*t-1.34*phase)+.10*sin(5.7*t+2.4*phase);
+    float age=breeze.y-.058*clamp(position.x,0.,12.);
+    float gust=smoothstep(0.,.85,age)-smoothstep(1.66,3.58,age)
+          +.87*(smoothstep(8.1,9.4,age)-smoothstep(10.22,12.3,age));
+    float force=gust*(.94+.39*sway)+.42*sway;
+    float bend=h*smoothstep(0.,.75,h)*.145;
+    position.xy+=bend*vec2(force,-.27*force+.24*sin(2.8*t-phase));
+    position.z-=bend*.12*force*force;
+    if(paint.a==1.)position.z+=.027*vertex.x*vertex.x*(.35+gust)*sin(6.1*t+3.6*phase);
+  }
   N=inverse(mat3(row0.xyz,row1.xyz,row2.xyz))*normal;
   pigment=paint;
+  shape=vertex.xy;
   float h=pitch.x*position.y+pitch.y*position.z;
   float d=pitch.y*position.y-pitch.x*position.z;
   gl_Position=projectSun ? vec4(atSun(position)*2.-1.,1.) :
@@ -62,11 +91,13 @@ void main(){
 const yardFS = `#version 300 es
 precision highp float;
 in vec3 position,N;
+in vec2 shape;
 flat in vec4 pigment;
 uniform highp sampler2DShadow movingShade;
 uniform vec2 size;
 uniform vec4 pads[4];
-uniform vec3 dish;
+uniform vec3 dish, toy;
+uniform float windRoot;
 out vec4 frag;
 ${yardLights}
 float pool(vec2 d){return exp(-dot(d,d));}
@@ -77,16 +108,43 @@ void main(){
   float k=dot(n,normalize(vec3(-slope,1.)));
   float ground=step(.91,n.z);
   float facing=mix(.13,.84,smoothstep(-.07,.29,k));
-  if(pigment.a==1.) facing=mix(.31,.74,smoothstep(.24,.48,k));
+  if(pigment.a==1.){
+    // 同一丛植物从暗根过渡到浅叶尖，统一相邻叶片的受光方向。
+    float tip=smoothstep(.04,.89,p.z-windRoot);
+    float leaf=smoothstep(.15,.96,shape.x);
+    float variation=sin(1.9*p.x+.74*p.y)*sin(1.25*p.y-.54*p.x);
+    float lime=clamp(.48*tip+.37*leaf+.15*variation,0.,1.);
+    base*=mix(vec3(.54,.73,.87),vec3(1.33,1.15,.82),lime);
+    float sunward=dot(normalize(n+vec3(0.,0.,1.4)),normalize(vec3(-slope,1.)));
+    facing=mix(.38,.78,smoothstep(.26,.64,sunward));
+  }
+  if(pigment.a==5.){
+    base*=mix(vec3(.87,.75,.71),vec3(1.),smoothstep(.18,.89,shape.x));
+    facing=mix(.50,.91,smoothstep(-.09,.46,k));
+  }
+  if(pigment.a==6.){
+    // 叶脉和两侧的折面在翻转时仍然可见。
+    base*=mix(.84,1.,step(0.,shape.y));
+    base=mix(base,base*vec3(.71,.55,.34),1.-smoothstep(.002,.014,abs(shape.y)));
+    facing=.39+.61*abs(k);
+  }
   float visibility=shade(p+n*.021,mix(1.35,3.9,ground));
   vec3 q=atSun(p);
   float cat=texture(movingShade,q+vec3(0.,0.,-.001));
   float shadow=visibility*cat;
-  vec3 rgb=base*(sky+key*facing*shadow);
-  // A cool secondary tint under the foliage and a slightly darker apron and bench feet.
+  vec3 rgb=base*courtyardLight(p,facing*shadow);
+  // 日照落在小院时，石板上的暖反光提亮背光的盆沿和木头侧面。
+  float day=smoothstep(.13,.35,key.r);
+  float bounce=(1.-abs(n.z))*(1.-smoothstep(.1,2.6,p.z));
+  rgb+=base*vec3(.13,.081,.035)*day*bounce*(1.-shadow*facing);
+  if(pigment.a==1.){
+    float rim=1.-abs(dot(n,vec3(0.,-pitch.y,pitch.x)));
+    float thin=max(smoothstep(.5,.95,shape.x),smoothstep(.58,.89,rim));
+    rgb+=vec3(.128,.11,.029)*shadow*day*thin;
+  }
   if(p.z<.10){
     vec2 bench=max(abs(p.xy-vec2(9.32,7.82))-vec2(1.95,.97),vec2(0.));
-    rgb*=1.-.165*pool(bench*vec2(1.6,1.97));
+    rgb*=1.-.19*pool(bench*vec2(1.6,1.97));
   }
   float glow=localGlow(p);
   rgb+=glow*(base*vec3(.63,.33,.12)+vec3(.155,.055,.008));
@@ -95,7 +153,7 @@ void main(){
     float reflection=smoothstep(6.1,6.14,streak)-smoothstep(6.66,6.70,streak);
     rgb=mix(base*(.88+.24*reflection)*sky+key*.21,mix(vec3(1.,.68,.32),vec3(1.,.86,.57),1.-smoothstep(1.7,3.2,p.z)),dusk);
   }
-  float lantern=pool((uv-vec2(.097,.805))*vec2(12.,10.));
+  float lantern=pool(uv*vec2(12.,10.)-vec2(lamp.x,dot(lamp.yz,pitch)));
   rgb+=dusk*lantern*vec3(.28,.154,.033);
   if(pigment.a==3.)rgb=mix(rgb,vec3(1.,.95,.68),dusk);
   // Gentle compression keeps the slats and warm wall distinct at sunset.
@@ -108,9 +166,11 @@ void main(){
     contact=max(contact,pool((uv-pad.xy)*vec2(1.,1.6)/pad.z)*pad.w);
   }
   contact=max(contact,.54*pool((uv-dish.xy)*vec2(1.,1.6)/dish.z));
+  contact=max(contact,.58*pool((uv*size-toy.xy)*vec2(1.,1.7)/toy.z));
   rgb*=1.-contact;
   rgb*=1.-.19*dusk*pool((uv-dish.xy)*vec2(1.,1.6)/(dish.z*1.17));
-  rgb=mix(rgb,vec3(.20,.193,.30),.065*(1.-visibility)*smoothstep(0.,.32,key.r));
+  vec2 edge=uv*2.-1.;
+  rgb*=1.-vec3(.12,.09,.04)*smoothstep(.5,1.92,dot(edge,edge))*day;
   if(laser.x>0.){
     vec3 delta=beamDelta(p);
     float spill=exp(-23.*dot(delta,delta));
@@ -128,10 +188,10 @@ function makeYard(gl, program, buffer, catVertex) {
   const depthFS = `#version 300 es
   precision highp float;
   void main(){}`
-  const fixed = program(yardVS, depthFS)
+  const sunDepth = program(yardVS, depthFS)
   const animal = program(catVertex, depthFS)
   const beauty = program(yardVS, yardFS)
-  const batches = gardenMeshes.map(([visible, points, indices, instances]) => {
+  function batch([visible, points, indices, instances, root]) {
     const vao = gl.createVertexArray()
     gl.bindVertexArray(vao)
     buffer(gl.ARRAY_BUFFER, new Float32Array(points))
@@ -140,18 +200,25 @@ function makeYard(gl, program, buffer, catVertex) {
       gl.vertexAttribPointer(i, 3, gl.FLOAT, false, 24, 12 * i)
     }
     buffer(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(indices))
-    buffer(gl.ARRAY_BUFFER, new Float32Array(instances))
+    const transforms = buffer(gl.ARRAY_BUFFER, new Float32Array(instances))
     for (let i = 0; i < 4; i++) {
       gl.enableVertexAttribArray(i + 2)
       gl.vertexAttribPointer(i + 2, 4, gl.FLOAT, false, 64, i * 16)
       gl.vertexAttribDivisor(i + 2, 1)
     }
-    return { vao, visible, count: indices.length, n: instances.length / 16 }
-  })
+    return { vao, visible, root, transforms, count: indices.length, n: instances.length / 16 }
+  }
+  const batches = gardenMeshes.map(batch)
+  // 飘落的叶片和石板上的落叶共用 Blender 导出的叶形，实例变换单独更新。
+  const [, points, indices] = gardenMeshes.find(([, , , instances]) => instances[15] === 6)
+  const fallen = batch([true, points, indices, [], 0])
+  batches.push(fallen)
   gl.bindVertexArray(null)
-  function drawBatches(shadows) {
+  function drawBatches(pass, breeze) {
+    gl.uniform2f(pass.breeze, breeze.time, breeze.age)
     for (const b of batches)
-      if (shadows || b.visible) {
+      if (b.n && (pass === sunDepth || b.visible)) {
+        gl.uniform1f(pass.windRoot, b.root)
         gl.bindVertexArray(b.vao)
         gl.drawElementsInstanced(gl.TRIANGLES, b.count, gl.UNSIGNED_SHORT, 0, b.n)
       }
@@ -179,7 +246,7 @@ function makeYard(gl, program, buffer, catVertex) {
   }
   const still = depthTarget(2, 1536),
     moving = depthTarget(3, 1024)
-  let previous
+  let previousHour, previousTime
   function lighting(pass, light) {
     gl.uniform2fv(pass.slope, light.slope)
     gl.uniform3fv(pass.sky, light.sky)
@@ -189,14 +256,22 @@ function makeYard(gl, program, buffer, catVertex) {
   }
   return {
     lighting,
-    render(light, frame, cam, bowl, eaten, base, laser, w, h, fbo, idx, triangles) {
-      if (previous !== light.hour) {
+    render(life, frame, cam, bowl, toy, base, laser, w, h, fbo, idx, triangles) {
+      const { light, eaten, breeze } = life
+      const leaves = breeze.leaves.filter(leaf => leaf.t >= 0)
+      fallen.n = leaves.length
+      if (fallen.n) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, fallen.transforms)
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(leaves.flatMap(leaf => leaf.instance())), gl.DYNAMIC_DRAW)
+      }
+      if (previousHour !== light.hour || previousTime !== breeze.time) {
         still()
-        gl.useProgram(fixed.id)
-        gl.uniform1i(fixed.projectSun, 1)
-        gl.uniform2fv(fixed.slope, light.slope)
-        drawBatches(true)
-        previous = light.hour
+        gl.useProgram(sunDepth.id)
+        gl.uniform1i(sunDepth.projectSun, 1)
+        gl.uniform2fv(sunDepth.slope, light.slope)
+        drawBatches(sunDepth, breeze)
+        previousHour = light.hour
+        previousTime = breeze.time
       }
       moving()
       gl.useProgram(animal.id)
@@ -205,6 +280,7 @@ function makeYard(gl, program, buffer, catVertex) {
       gl.uniform2f(animal.size, w, h)
       gl.uniform3fv(animal.camera, cam)
       gl.uniform3fv(animal.bowl, [...bowl, eaten])
+      gl.uniform3fv(animal.toy, toy)
       gl.uniform1f(animal.contact, frame.contact)
       gl.uniform1f(animal.flutter, frame.flutter)
       gl.uniform2fv(animal.props, frame.props)
@@ -221,6 +297,7 @@ function makeYard(gl, program, buffer, catVertex) {
       gl.uniform2f(beauty.size, w, h)
       gl.uniform3fv(beauty.laser, laser)
       gl.uniform3f(beauty.dish, bowl[0] / w, bowl[1] / h, (cam[2] * 28) / w)
+      gl.uniform3fv(beauty.toy, toy)
       const pads = frame.paws.flatMap(([x, y, height]) => [
         (cam[0] + x * cam[2]) / w,
         (cam[1] + y * cam[2]) / h,
@@ -228,7 +305,7 @@ function makeYard(gl, program, buffer, catVertex) {
         0.38 * (1 - ease(height, 3, 12))
       ])
       gl.uniform4fv(beauty.pads, pads)
-      drawBatches(false)
+      drawBatches(beauty, breeze)
       gl.clear(gl.DEPTH_BUFFER_BIT)
     }
   }

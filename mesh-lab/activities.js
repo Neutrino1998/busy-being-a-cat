@@ -37,6 +37,48 @@ activities.sleep = time => {
   return p
 }
 
+// 先侧躺，再用后腿带动骨盆翻开。爪子在随躯干滚转的局部空间里收腕、蹬腿。
+activities.belly = time => {
+  const t = time % 7.6
+  const p = controls('stand', 0, 0, [0, 0], 0)
+  const low = hold(t, .06, .79, 6.55, 7.34)
+  const back = hold(t, .4, 1.27, 5.9, 6.8)
+  const rock = sin(4.6 * t) * (hold(t, 1.08, 1.56, 2.31, 3.06) + hold(t, 3.7, 4.3, 5.2, 5.95))
+  const hips = -2.76 * hold(t, .48, 1.45, 5.78, 6.7) + .23 * rock
+  const ribs = -2.18 * back + .16 * rock
+  p.recline = [low, hips, ribs]
+  p.hip = mix(p.hip, [6 + 5 * sin(hips), 19, -22], low)
+  p.chest = mix(p.chest, [6 + 5 * sin(ribs), 19 + .58 * sin(3 * t), 15], low)
+  p.spine = [-2.2 * back]
+  const cheek = hold(t, .25, 1.09, 6.21, 7.1)
+  p.head = mix(p.head, [-3 + 2 * rock, 27, 45], cheek)
+  p.angles = mix(p.angles, [-1.22 + .09 * rock, -.04, -1.34 + .1 * sin(t * 3)], cheek)
+  p.squint = [hold(t, .58, .71, 1.15, 1.36) + hold(t, 3.47, 3.61, 4.32, 4.58)]
+  p.ears = [hold(t, 2.7, 2.78, 2.83, 3.02), .7 * hold(t, 4.94, 5.04, 5.08, 5.28)]
+  p.pupils = [sin(2.4 * t), -.76 * cos(2.5 * t)]
+  for (const side of [-1, 1]) {
+    const fore = side < 0 ? p.foreL : p.foreR
+    const hind = side < 0 ? p.hindL : p.hindR
+    const u = t - side * .16
+    const reach = hold(u, 1.55, 1.85, 1.92, 2.28) + hold(u, 4.37, 4.65, 4.8, 5.29)
+    const kick = hold(u, 1.27, 1.54, 1.61, 2.03) + hold(u, 3.81, 4.11, 4.18, 4.63)
+    fore[0] = mix(fore[0], add(p.chest, [side * 10, -2, 2]), low)
+    const curl = hold(t, .58, 1.19, 6.16, 6.66)
+    fore[1] = mix(fore[1], [side * (13 - 2 * reach), 7 - 13 * curl - 6 * reach, 18 + side + 4 * reach], low)
+    fore[2] = mix(fore[2], [-side * 2, -3, -4 + 6 * reach], curl)
+    hind[0] = mix(hind[0], add(p.hip, [side * 10, -2, 0]), low)
+    const tuck = hold(t, .63, 1.23, 6.03, 6.61)
+    hind[1] = mix(hind[1], [side * 14, 7 - 16 * tuck - 4 * kick, -22 - (7 + side * 10) * tuck - 8 * kick], low)
+    hind[2] = mix(hind[2], [0, 10, -4], low)
+    hind[3] = mix(hind[3], [-side, -5, 2], tuck)
+  }
+  const flick = sin(3 * t) + 1.5 * rock
+  p.tail = [[4, 18, -32], [-10, 11, -38], [-25, 7, -49], [-40, 7, -47],
+    [-52, 7, -34 + 2 * flick], [-53 + 4 * flick, 7.6 + 3 * max(0, flick), -17 + 4 * flick]]
+    .map((v, i) => mix(p.tail[i], v, hold(t, .1, .86 + .09 * i, 6.26 + .07 * i, 7.28)))
+  return p
+}
+
 activities.groom = time => {
   const p = controls('sit', time, 0, [0, 0], 0)
   const t = time % 4.9
@@ -60,19 +102,34 @@ activities.groom = time => {
   return p
 }
 
+// 低头、触到食物、停止进食、抬头。碗里的余粮也用同一组时刻。
+const mealDips = [
+  [.22, .82, 2.33, 2.78],
+  [2.94, 3.39, 4.56, 5.05],
+  [5.91, 6.48, 8.18, 8.68],
+  [8.93, 9.34, 10.52, 11.04]
+]
+const mealDuration = 11.85
+
+function eatenAt(t) {
+  return mealDips.reduce((total, [, from, to]) => total + ease(t, from, to), 0) / mealDips.length
+}
+
 activities.eat = time => {
   const p = controls('stand', time, 0, [0, 0], 0)
-  const t = time % 5.15
-  const bite = hold(t, .22, .82, 1.9, 2.29) + hold(t, 2.38, 2.77, 3.47, 4.05)
-  const chew = .5 + .5 * cos(18 * t)
-  const look = hold(t, 3.85, 4.12, 4.58, 5.14)
+  const t = time % mealDuration
+  const bite = mealDips.reduce((depth, dip) => depth + hold(t, ...dip), 0)
+  const chew = .5 + .5 * cos(14 * t + .65 * sin(4 * t))
+  const look = hold(t, 4.87, 5.18, 5.55, 6.13) + hold(t, 10.85, 11.15, 11.51, mealDuration)
+  const glance = (t < 7 ? -.82 : 1) * look
   p.dish = [1]
-  p.head = [2 * sin(4 * time), 63 - bite * (22 + 3 * chew) + 5 * look, 40 + 9 * bite]
+  p.head = [2 * sin(3 * time) * bite, 63 - bite * (22 + 3 * chew) + 5 * look, 40 + 9 * bite]
   p.chest = [0, 39 - bite * 7, 19]
-  p.angles = [-.31 * look, .26 + .43 * bite + .1 * chew - .23 * look, -.11 * look]
-  p.pupils = [-1.45 * look, -1.7 + 2 * look]
+  p.angles = [-.31 * glance, .26 + (.43 + .1 * chew) * bite - .23 * look, -.11 * glance]
+  p.pupils = [-1.45 * glance, -1.7 + 2 * look]
   p.travel = [1]
-  p.squint = [hold(t, 1.46, 1.54, 1.8, 1.93) + hold(t, 3.31, 3.39, 3.5, 3.62)]
+  p.squint = [hold(t, 1.46, 1.54, 1.8, 1.93) + hold(t, 4.32, 4.4, 4.52, 4.66)
+    + hold(t, 7.36, 7.45, 7.78, 7.91) + hold(t, 10.21, 10.29, 10.5, 10.64)]
   p.tongue = [bite * chew]
   for (const leg of [p.foreL, p.foreR]) leg[0][1] -= bite * 7
   return p

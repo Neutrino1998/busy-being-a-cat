@@ -84,7 +84,7 @@ else:
     uv = nodes.new('ShaderNodeVectorMath')
     uv.operation = 'MULTIPLY_ADD'
     # Register the painted bench's left edge and landing line with the guide.
-    sx, sy = .555 / .57, .451 / .46
+    sx, sy = .552 / .57, .451 / .46
     uv.inputs[1].default_value = (sx / 12, sy / 10, 0)
     uv.inputs[2].default_value = (sx / 2, 1 - sy / 2, 0)
     tex = nodes.new('ShaderNodeTexImage')

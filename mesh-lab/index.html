@@ -14,6 +14,8 @@
   <script defer src="ledge.js"></script>
   <script defer src="companion.js"></script>
   <script defer src="garden.js"></script>
+  <script defer src="ball.js"></script>
+  <script defer src="breeze.js"></script>
   <script defer src="sunshine.js"></script>
   <script defer src="daylight.js"></script>
   <script defer src="renderer.js"></script>
@@ -38,7 +40,7 @@
     <h1>黑猫网格实验室</h1>
     <nav>
       <button id="help"><svg><use href="#book"/></svg>原理手册</button>
-      <a href="../catalog.html">素材总览<svg viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11"/></svg></a>
+      <a data-local href="../catalog.html">素材总览<svg viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11"/></svg></a>
     </nav>
   </header>
   <main>
@@ -76,12 +78,13 @@
           </div>
           <span id="hint">左右拖动旋转</span>
           <div class="tools">
+            <button id="gust" title="让几片叶子飘下来" hidden><svg viewBox="0 0 24 24"><path d="M3 8h10a3 3 0 1 0-3-3M2 12h17a3 3 0 1 0-3-3M5 16h8a3 3 0 1 1-3 3"/></svg>吹阵风</button>
             <button id="behind" title="把光点移到猫的身后" hidden>移到身后</button>
             <button id="orbit" title="自动旋转视角" aria-pressed="false">转台</button>
             <button id="angle" title="回到正面" aria-label="回到正面"><svg><use href="#turn"/></svg><span>0°</span></button>
           </div>
         </div>
-        <p id="error" role="alert" hidden>当前浏览器没有成功启动 WebGL2。请使用支持硬件加速的新版 Safari 或 Chrome。<a href="../base/demo.html">查看 SVG 版</a></p>
+        <p id="error" role="alert" hidden>当前浏览器没有成功启动 WebGL2。请使用支持硬件加速的新版 Safari 或 Chrome。<a data-local href="../base/demo.html">查看 SVG 版</a></p>
       </div>
       <div id="dayPanel" hidden role="group" aria-label="小院光照">
         <button id="plain" aria-pressed="false">平光</button>
@@ -100,12 +103,14 @@
         <button data-action="stand"><canvas></canvas>站立</button>
         <button data-action="wave"><canvas></canvas>招手</button>
         <button data-action="stretch"><canvas></canvas>伸懒腰</button>
+        <button data-action="belly"><canvas></canvas>翻肚皮</button>
         <button data-action="walk"><canvas></canvas>走路</button>
         <button data-action="run"><canvas></canvas>奔跑</button>
         <button data-action="sleep"><canvas></canvas>睡觉</button>
         <button data-action="groom"><canvas></canvas>舔毛</button>
         <button data-action="eat"><canvas></canvas>吃饭</button>
         <button data-action="chase"><canvas></canvas>追光</button>
+        <button data-action="ball"><canvas></canvas>玩球</button>
         <button data-action="ledge"><canvas></canvas>跳高台</button>
       </div>
     </section>
@@ -166,8 +171,8 @@
     <section id="sheets" hidden>
       <h2 id="sheetTitle">设定对照</h2>
       <div class="switch" role="group" aria-label="设定姿势">
-        <button data-pose="sit">端坐</button>
-        <button data-pose="stand">站立</button>
+        <button data-pose="sit" data-sheet="../motion-lab/references/seated.png">端坐</button>
+        <button data-pose="stand" data-sheet="../motion-lab/references/standing.png">站立</button>
       </div>
       <h3>设定图</h3>
       <img id="sheet" width="2172" height="724" alt="黑猫四视图">
@@ -210,11 +215,14 @@
     <p>在「陪伴」里点一下猫前方的地板。它会先盯住光点，再压低肩膀扑过去。看眼睛里那圈浅色，锁定时变窄，拍到后又慢慢变宽。着色器分别控制黑瞳的大小和位置，所以眼眶能留在原处。</p>
     <p>按住空地来回拖，趁它抬爪时移开光点。连续扑空，它会先甩尾，接着才生气。松手让它拍到，或划过头顶哄哄它。停下来一会儿，它会自己巡视、洗脸，轮流在高台和地板睡觉。画布获得焦点后，按 M 摸头，左右方向键逗猫，上下方向键把光点移到高台或地板。</p>
     <p>点左前方的木碗，或在画布上按 F 添粮。它会从木台跳下来，走到碗边，吃完再洗脸。碗固定在院子里，吃饭时猫会自己调整朝向。</p>
+    <p>点「玩球」或直接拨动小院的条纹球。按住球往想要的方向甩，观察它撞上花盆后改变方向。猫爪碰到球才会把它拍走。点空地、摸头或喂饭都能中断追球。</p>
+    <p>选「翻肚皮」，拖到侧面观察肩膀先贴地、腰背跟着翻转，再看前爪怎样蜷到胸前，后腿交替蹬伸。</p>
     <h3>10　猫怎么走进画里？</h3>
     <p>「陪伴」的小院在 Blender 中建模。拖动时间轴，观察树影、猫和长凳的投影怎样一起转动。暂停猫的动作后也可以点「播放一天」。按 1 切到平光，按 2 恢复日照。</p>
     <p>显卡从太阳方向分别记录院子和活动物体的深度。黑猫各部位使用同一种毛色，走进树荫时和地砖一起变暗。光点落在石板或木台上，猫爪遮住它时，爪边会映出红光。</p>
+    <p>点「吹阵风」，看花茎从盆沿往上弯、树影掠过地砖。风先改变枝叶的形状，显卡再从太阳和相机两个方向画出它们。试着用 0.25× 看猫扑叶子。它会先抬眼，再朝落点起跑，爪垫碰到叶子才会把它拨开。摸头、喂饭或拖动光点可以中途接手。</p>
     <p>「跳高台」沿用固定机位的木廊绘景。用 0.25× 播放「跳高台」，留意耳尖的暖光和木板上的影子。显卡把猫当前的网格沿光线投到脚下，尾巴一动，影子也跟着变。腾空时影子变淡，落到木台上时，影子会在台沿收住。</p>
-    <p class="ref"><a href="mascot.blend" download>下载黑猫模型</a> · <a href="yard.blend" download>下载小院模型</a> · <a href="veranda.blend" download>下载木廊场景</a> · <a href="../motion-lab/index.html">对比距离场版</a>。技术参考 <a href="https://github.com/brocketdesign/cat-cursor" target="_blank" rel="noreferrer">Cat Cursor ↗</a> 和 <a href="https://web.cs.ucdavis.edu/~neff/papers/CAT_MiG.pdf#page=6" target="_blank" rel="noreferrer">家猫动画论文 ↗</a>，造型来自 <a href="../base/mascot-rig.svg">ArtifactFlow 黑猫原画</a>。</p>
+    <p class="ref"><span data-local><a href="mascot.blend" download>下载黑猫模型</a> · <a href="yard.blend" download>下载小院模型</a> · <a href="veranda.blend" download>下载木廊场景</a> · <a href="../motion-lab/index.html">对比距离场版</a>。</span>技术参考 <a href="https://github.com/brocketdesign/cat-cursor" target="_blank" rel="noreferrer">Cat Cursor ↗</a> 和 <a href="https://web.cs.ucdavis.edu/~neff/papers/CAT_MiG.pdf#page=6" target="_blank" rel="noreferrer">家猫动画论文 ↗</a><span data-local>，造型来自 <a href="../base/mascot-rig.svg">ArtifactFlow 黑猫原画</a></span>。</p>
     </section>
   </dialog>
 </body>

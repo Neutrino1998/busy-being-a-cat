@@ -53,6 +53,7 @@ function skeleton(p, thickness = 1) {
 
   // 端坐时让腰椎靠拢，横向撑开臀部，在同一条脊柱上保留腹部体积。
   const curled = clamp(p.rest[0], 0, 1)
+  const [low, hips, ribs] = p.recline
   const sitting = seat * (1 - curled)
   const bend = p.bend || 0
   const bow = -.28 * (p.chest[2] - p.hip[2]) * Math.tan(bend)
@@ -72,7 +73,7 @@ function skeleton(p, thickness = 1) {
   chain('Neck', chest, [p.chest, nape, p.head], basis[0])
   // 蜷睡时脸颊陷入肩窝。头、两耳沿同一轴心收小，保持眼角与耳根的相对位置。
   const headScale = 1 - .15 * curled
-  const face = basis.map(v => scaleBy(yaw(roll(pitch(v, nod), tilt), pan), headScale))
+  const face = basis.map(v => scaleBy(yaw(pitch(roll(pitch(v, nod), tilt), -.32 * low), pan), headScale))
   rigid('Head', 'Neck1', p.head, face, 19)
   const onHead = v => add(p.head, orient(face, v))
   for (const side of [-1, 1]) {
@@ -96,6 +97,23 @@ function skeleton(p, thickness = 1) {
       })
     }
   }
+  // 肩和髋分别带动整条肢链。脊柱各节沿自身长轴逐渐过渡，头和尾巴独立贴地。
+  if (low > 0) {
+    for (let i = 0; i < 5; i++) {
+      const bone = all['Spine' + i]
+      const twist = hips + (ribs - hips) * i / 4
+      bone.axes = basis.map(v => orient(bone.axes, yaw(v, twist)))
+    }
+    for (const [key, bone] of Object.entries(all)) {
+      const leg = key.startsWith('Leg')
+      if (!leg && !key.startsWith('Arm') && !key.startsWith('Shoulder')) continue
+      const root = leg ? p.hip : p.chest, twist = leg ? hips : ribs
+      const around = v => add(root, roll(difference(v, root), twist))
+      bone.origin = around(bone.origin)
+      bone.end = around(bone.end)
+      bone.axes = bone.axes.map(v => roll(v, twist))
+    }
+  }
   const tail = tailPath(p, all.Spine0, clamp(p.tailFollow[0], 0, 1))
   chain('Tail', 'Spine0', tail, transport(basis[0], [0, 0, -1], unit(difference(tail[1], tail[0]))),
     () => [thickness, thickness])
@@ -106,7 +124,7 @@ function skeleton(p, thickness = 1) {
   const lean = (.26 + .3 * moving) * Math.atan2(p.head[2] - p.chest[2], p.head[1] - p.chest[1])
   const cloth = basis.map(v => yaw(pitch(v, lean), pan * .26 + .74 * bend))
   const neck = unit(difference(p.head, p.chest))
-  const fold = smooth(curled)
+  const fold = smooth(max(curled, low))
   const axis = unit(mix(cloth[1], neck, fold))
   const side = mix(cloth[0], unit(face[0]), .47 * fold)
   const front = unit(cross(side, axis))

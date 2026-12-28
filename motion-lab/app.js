@@ -7,7 +7,7 @@ const actions = [...document.querySelectorAll('[data-action]')]
 const layers = [...document.querySelectorAll('[data-layer]')]
 const guide = document.querySelector('dialog')
 const reduce = matchMedia('(prefers-reduced-motion: reduce)')
-const angles = { life: .15, sit: 0, stand: TAU / 9, wave: 0, stretch: 1.14, walk: 1, run: 1.14, sleep: .69, groom: .76, eat: .99, chase: 0, ledge: 1.31 }
+const angles = { life: .15, sit: 0, stand: TAU / 9, wave: 0, stretch: 1.14, belly: 1.27, ball: 1.05, walk: 1, run: 1.14, sleep: .69, groom: .76, eat: .99, chase: 0, ledge: 1.31 }
 const orbit = $('orbit')
 const moodButtons = [...document.querySelectorAll('[data-mood]')]
 const tips = orbit ? [
@@ -33,8 +33,8 @@ let otherMaterial = { stroke: 0, blend: 1 }
 let ledge, sceneFrame, companion
 let landing = [0, 0]
 let mouse = [0, 0], position = [0, 0], spot = [0, 0], gait = 'sit'
-const framing = { life: 0, chase: 0, sit: 1, stand: 1, wave: 1, walk: .98, run: .82, stretch: .91, sleep: 1.07, groom: 1, eat: .92, ledge: 0 }
-const sampleTime = { life: 0, sit: 0, stand: 0, wave: 1.12, stretch: 1.71, walk: .22, run: .06, sleep: 2, groom: .88, eat: 1.06, chase: 0, ledge: .88 }
+const framing = { life: 0, chase: 0, sit: 1, stand: 1, wave: 1, walk: .98, run: .82, stretch: .91, belly: .96, sleep: 1.07, groom: 1, eat: .92, ledge: 0 }
+const sampleTime = { life: 0, sit: 0, stand: 0, wave: 1.12, stretch: 1.71, belly: 2.6, ball: 1.55, walk: .22, run: .06, sleep: 2, groom: .88, eat: 1.06, chase: 0, ledge: .88 }
 const chaseSize = () => action === 'life' ? verandaScale() : min(width / 360, height / 300)
 const floorY = () => height * (action === 'life' || action === 'ledge' ? deck.floor : .38)
 const spotRange = () => height * (action === 'life' ? .14 : .18)
@@ -72,7 +72,7 @@ function groundOffset() {
   return [x, (tapPoint(paw)[1] * cos(chaseView) - y) / sin(chaseView)]
 }
 
-function touchingLight() {
+function touchingTarget() {
   if (gait !== 'tap') return false
   const foot = yaw((paw < 0 ? animator.pose.foreL : animator.pose.foreR).at(-1), angle)
   const [dx, dz] = groundOffset()
@@ -191,10 +191,10 @@ function draw() {
   const x = climbing ? width * deck.left + sceneFrame.x * scale : width / 2 + position[0]
   const y = climbing ? floorY() + height * deck.top * sceneFrame.level + sceneFrame.y * scale
     : chasing ? floorY() + position[1]
-    : height * .5 - scale * (54 - 17 * animator.pose.rest[0] - 6 * animator.pose.dish[0])
+    : height * .5 - scale * (54 - 17 * animator.pose.rest[0] - 6 * animator.pose.dish[0] - 33 * animator.pose.recline[0])
   const blend = layer === 1 ? 0 : +$('blend').value
   const rig = buildRig(animator.pose, angle, animator.time, +$('tail').value, blend, climbing ? .19 : chasing ? chaseView : elevation)
-  if (action === 'chase') $('spot').classList.toggle('hit', touchingLight())
+  if (action === 'chase') $('spot').classList.toggle('hit', touchingTarget())
   if (companion) companion.display(rig, x, y, scale)
   const flight = companion?.flight
   const high = climbing ? sceneFrame.x >= 0 : flight ? flight.level : companion?.high
@@ -211,7 +211,8 @@ function draw() {
   const sun = veranda && layer === 3 ? { ground: shadowY * ratio, opacity, high, time: climbing ? ledge.clock : companion.clock } : null
   const life = action === 'life' ? {
     bowl: scaleBy(bowlCenter(), ratio), eaten: companion.eaten, light: dayPanel.light,
-    laser: companion.state === 'play'
+    breeze: companion.breeze, ball: companion.ball,
+    laser: companion.chasingLight
       ? [0.5 + spot[0] / width, deck.floor + spot[1] / height, companion.target.high ? deck.top - deck.depth : 0]
       : null
   } : null
@@ -252,8 +253,13 @@ function updateSettings() {
   }
 }
 
+function syncActions() {
+  const selected = companion?.chasingBall ? 'ball' : action
+  for (const button of actions) button.setAttribute('aria-pressed', button.dataset.action === selected)
+}
+
 function sync() {
-  for (const button of actions) button.setAttribute('aria-pressed', button.dataset.action === action)
+  syncActions()
   for (const button of layers) button.setAttribute('aria-pressed', +button.dataset.layer === layer)
   const chasing = action === 'chase'
   const climbing = action === 'ledge'
@@ -270,14 +276,15 @@ function sync() {
   stage.classList.toggle('paused', !playing)
   if (orbit) {
     $('behind').hidden = !chasing
+    $('gust').hidden = !living || layer !== 3
     orbit.hidden = interactive
     orbit.setAttribute('aria-pressed', orbiting)
   }
-  stage.setAttribute('aria-label', living ? '陪伴，摸头或按 M 安抚，点击木碗或按 F 喂饭，拖动光点逗猫，上方向键去高台，下方向键回地面，空格暂停或播放'
+  stage.setAttribute('aria-label', living ? '陪伴，摸头或按 M 安抚，点击木碗或按 F 喂饭，拨动条纹球或拖动光点逗猫，上方向键去高台，下方向键回地面，空格暂停或播放'
     : climbing ? '跳高台，按右方向键跳上木台，左方向键回到地面，空格暂停或播放'
     : chasing ? '追光，移动指针或按左右方向键放置光点，空格暂停或播放'
       : '黑猫预览，左右拖动或按方向键旋转，空格暂停或播放' + (orbit ? '，上下拖动调整俯仰' : ''))
-  $('hint').textContent = living ? '摸摸头 · 点木碗 · 拖光点' : climbing ? '点木台跳上 · 点地面跳下' : chasing ? '移动光点，让黑猫追逐' : orbit ? '左右旋转 · 上下俯仰' : '左右拖动旋转'
+  $('hint').textContent = living ? '摸摸头 · 点木碗 · 拨球 · 拖光点' : climbing ? '点木台跳上 · 点地面跳下' : chasing ? '移动光点，让黑猫追逐' : orbit ? '左右旋转 · 上下俯仰' : '左右拖动旋转'
   $('status').textContent = playing ? '实时预览' : '已暂停'
   $('playback').setAttribute('aria-label', playing ? '暂停' : '播放')
   $('playback').title = playing ? '暂停（空格）' : '播放（空格）'
@@ -298,7 +305,7 @@ function sync() {
   $('blend').disabled = layer < (orbit ? 3 : 2)
   $('stroke').disabled = layer !== 3
   $('tip').textContent = living && layer !== 3 ? tips[layer] : living
-    ? '摸摸头，点木碗喂饭，或拖动光点让猫跳上长凳。暂停动作后也可以拖动时间轴，观察树影和毛色。'
+    ? '点一下条纹球，或按住它向前甩。摸头、喂饭或拖光点可以打断追球。试试「吹阵风」，看它扑叶子。'
     : climbing
     ? '点右边的木台让猫跳上去，点左边回地面。点选后猫会留在你选的位置，重选「跳高台」可恢复自动往返。'
     : chasing && orbit
@@ -324,6 +331,14 @@ function setAngle(view, pitch = .038) {
 }
 
 function setAction(next) {
+  if (next === 'ball') {
+    layer = 3
+    if (action !== 'life') setAction('life')
+    companion.offerBall()
+    playing = true
+    sync()
+    return
+  }
   // 单动作共用观察角度。预设机位只用于缩略图和暂停时从场景进入预览。
   const living = next === 'life'
   chaseView = living ? yardPitch : .36
@@ -335,13 +350,14 @@ function setAction(next) {
     }
   }
   const scene = living || next === 'chase' || next === 'ledge'
-  const keepView = !scene && (playing || (action && !companion && action !== 'ledge' && action !== 'chase'))
+  const bellyView = next === 'belly' || action === 'belly'
+  const keepView = !scene && !bellyView && (playing || (action && !companion && action !== 'ledge' && action !== 'chase'))
   if (scene) orbiting = false
   drag = null
   stage.classList.remove('petting', 'feeding')
   if (companion) animator.mood = companion.savedMood
   companion = orbit && (living || next === 'chase') ? new Companion(living, animator.mood) : null
-  if (!keepView) elevation = .038
+  if (!keepView) elevation = next === 'belly' ? .48 : .038
   if (living) {
     animator = new Animator('sit', 0, 'calm')
     angle = angles.life
@@ -358,7 +374,7 @@ function setAction(next) {
   if (next === 'chase') setSpot(.74, -.26)
   mouse = [0, 0]
   goalAngle = keepView || next === 'ledge' ? angle : angles[action]
-  if (!playing) angle = goalAngle
+  if (!playing || bellyView) angle = goalAngle
   sync()
 }
 
@@ -388,11 +404,11 @@ function thumbnails() {
     const name = button.dataset.action
     const target = name === 'ledge' ? new Ledge().frame(sampleTime.ledge).p
       : name === 'life' ? controls('sit', 0, 0, [0, 0], 0)
-      : controls(name === 'chase' ? 'walk' : name, sampleTime[name], name === 'run' ? .91 : .23, [0, 0], 0)
-    const rig = buildRig(solvePose(target), name === 'chase' ? 1.38 : angles[name], .22)
+      : controls(name === 'chase' ? 'walk' : name === 'ball' ? 'stretch' : name, sampleTime[name], name === 'run' ? .91 : .23, [0, 0], 0)
+    const rig = buildRig(solvePose(target), name === 'chase' ? 1.38 : angles[name], .22, 1, 1, name === 'belly' ? .48 : .038)
     const [left, bottom, right, top] = rig.bounds
     const size = min(name === 'chase' ? .86 : 1.12, 202 / (right - left), 124 / (top - bottom))
-    const x = (name === 'chase' ? 88 : 108) - (left + right) * size * .5
+    const x = (name === 'chase' || name === 'ball' ? 88 : 108) - (left + right) * size * .5
     render(rig, 3, [x, 9 - bottom * size, size], 1, 2.2)
     const image = button.querySelector('canvas')
     image.width = canvas.width
@@ -412,6 +428,15 @@ function thumbnails() {
       pen.arc(177, 114, 9, 0, TAU)
       pen.fillStyle = '#cb652c'
       pen.fill()
+    }
+    if (name === 'ball') {
+      pen.beginPath()
+      pen.arc(x + rig.paws[1][0] * size + 17, image.height - 20, 15, 0, TAU)
+      pen.fillStyle = '#cb6537'
+      pen.fill()
+      pen.lineWidth = 4
+      pen.strokeStyle = '#321f19'
+      pen.stroke()
     }
   }
 }
@@ -470,7 +495,7 @@ const poseButtons = [...document.querySelectorAll('[data-pose]')]
 const views = [...document.querySelectorAll('[data-view]')]
 function showSheet(name) {
   const sit = name === 'sit'
-  $('sheet').src = (orbit ? '../motion-lab/' : '') + (sit ? 'references/seated.png' : 'references/standing.png')
+  $('sheet').src = poseButtons.find(button => button.dataset.pose === name).dataset.sheet
   $('sheet').alt = (sit ? '端坐' : '站立') + '的正面、斜侧、侧面和背面设定图'
   for (const button of poseButtons) button.setAttribute('aria-pressed', button.dataset.pose === name)
   const pose = new Animator(name).pose
@@ -535,6 +560,11 @@ $('overlay').onclick = () => { overlay = !overlay; sync() }
 $('playback').onclick = () => { playing = !playing; sync() }
 $('next').onclick = () => { playing = false; advance(1 / 60); sync() }
 $('angle').onclick = () => setAngle(0)
+if (orbit) $('gust').onclick = () => {
+  companion.breeze.blow(companion.clock)
+  playing = true
+  sync()
+}
 if (orbit) $('behind').onclick = () => {
   // 和鼠标拖动共用落点与追逐逻辑。暂停时只放光点，便于从第一帧观察。
   const [x, y] = projectPoint([0, tapPoint(paw)[1], -137], angle, chaseView)
