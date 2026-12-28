@@ -35,6 +35,7 @@ let render, animator, action, layer, playing, overlay, angle, goalAngle, zoom
 let width, height, ratio, lastTime, request, drag
 let paw = -1, pace = 0
 let orbiting = false, elevation = .038
+let viewMove, span = 141, landingAction
 let chaseView = .36
 const dayPanel = $('dayPanel') ? setupDayPanel($('dayPanel'), () => { draw(); schedule() }) : null
 // 小院和单动作展示分别记住用户调过的材质，切换时只交换这一组参数。
@@ -131,9 +132,31 @@ function chase(dt, body) {
 }
 
 function poseOnLedge(dt) {
+  // 和小院共用起身过程，前后爪重新承重后才进入助跑。
+  if (ledge.preparing) {
+    sceneFrame = ledge.frame()
+    angle = goalAngle = sceneFrame.facing
+    if (!dt) return
+    animator.step(dt, 'stand', [0, 0], 0, +$('damping').value)
+    ledge.clock = animator.time
+    ledge.breeze.step(ledge.clock)
+    if (animator.preparing || animator.pose.seated[0] > .12) return
+    ledge.start = animator.control
+    ledge.startTime = ledge.clock
+    ledge.preparing = false
+    animator.transition = null
+    for (const key in animator.velocity) animator.velocity[key] = zeros(animator.velocity[key])
+    ledge.wait = 0
+  }
   ledge.step(dt)
   ledge.breeze.step(ledge.clock)
   sceneFrame = ledge.frame()
+  // 助跑的第一步接住上一帧的后脚位置和尾姿。
+  if (ledge.start) {
+    const t = (ledge.clock - ledge.startTime) / .24
+    if (t >= 1) ledge.start = null
+    else blendControls(sceneFrame.p, ledge.start, smooth(t))
+  }
   angle = goalAngle = sceneFrame.facing
   animator.time = ledge.clock
   animator.control = sceneFrame.p
@@ -141,18 +164,42 @@ function poseOnLedge(dt) {
   animator.pose.bend = sceneFrame.bend
 }
 
+// 俯角和取景宽度与骨架一起过渡。相机走短弧，手动拖动随时接管。
+const frameSpan = name => (moods[name] && name !== 'sit') || name === 'pet' || name === 'arch' ? 212
+  : name === 'eat' ? 194 : name === 'run' ? 171 : name === 'stretch' ? 180 : 141
+
+function moveView(dt) {
+  const view = viewMove
+  if (!view) return
+  view.time += dt
+  const u = smooth(view.time / view.duration)
+  span = view.span + (frameSpan(action) - view.span) * u
+  zoom = view.zoom + (framing[action] - view.zoom) * u
+  if (!view.manual) {
+    angle = wrap(view.angle + wrap(goalAngle - view.angle) * u)
+    elevation = view.pitch + (view.target - view.pitch) * u
+  }
+  if (u === 1) viewMove = null
+}
+
+function airborne() {
+  const jump = action === 'ledge' ? ledge : companion?.jump
+  return jump && jump.elapsed >= .72 && jump.elapsed < .72 + jump.flight + .1
+}
+
 // 仿真时钟与显示帧率分开。单步和正常播放使用完全相同的更新路径。
 function advance(dt) {
   const steps = Math.ceil(120 * dt)
   for (let i = 0; i < steps; i++) {
     const h = dt / steps
+    if (landingAction && !airborne()) setAction(landingAction)
     if (action === 'ledge') { poseOnLedge(h); continue }
     if (companion) { companion.step(h); continue }
     const chasing = action === 'chase'
     const focus = chasing ? chase(h) : null
     const turn = chasing ? wrap(goalAngle - angle) : 0
     if (chasing) angle = wrap(angle + focus.spin * h)
-    zoom += (framing[action] - zoom) * (1 - Math.exp(-9 * h))
+    moveView(h)
     animator.step(h, chasing ? gait : action, mouse, clamp(turn * 2, -1, 1), +$('damping').value, focus)
   }
 }
@@ -190,9 +237,6 @@ function drawBones(frame, x, y, scale) {
 
 function draw() {
   const chasing = action === 'chase' || action === 'life'
-  // 相机给垂尾和甩尾预留空间，避免跟着尾尖反复缩放。
-  const span = (moods[action] && action !== 'sit') || action === 'pet' || action === 'arch' ? 212
-    : action === 'eat' ? 194 : action === 'run' ? 171 : action === 'stretch' ? 180 : 141
   const base = min(width / span, (height - 110) / 126)
     / (1 + Math.abs(elevation - .038) * .38)
   const tiny = chaseSize()
@@ -212,7 +256,7 @@ function draw() {
   const blend = layer === 1 ? 0 : +$('blend').value
   const rig = buildRig(animator.pose, angle, animator.time, +$('tail').value, blend, climbing || chasing ? chaseView : elevation)
   if (action === 'eat') rig.eaten = eatenAt(animator.elapsed % mealDuration)
-  if (touchAction(action) && layer === 3) {
+  if (touchAction(action) && animator.action === action && layer === 3) {
     const { t, released } = touchAt(action, animator.elapsed)
     drawHeart(x + rig.head[0] * scale, height - y - rig.head[1] * scale, scale * rig.headScale, t, released)
   }
@@ -257,13 +301,14 @@ function tick(now) {
   }
   lastTime = now
   draw()
-  if (!playing && !orbiting && !dayPanel?.active) cancelAnimationFrame(request)
+  if (!playing && !orbiting && !dayPanel?.active) schedule()
 }
 
 function schedule() {
   cancelAnimationFrame(request)
-  lastTime = null
+  // 播放中改选动作保留帧时钟，快速点击也不会反复空等首帧。
   if ((playing || orbiting || dayPanel?.active) && !document.hidden && !guide.open) request = requestAnimationFrame(tick)
+  else lastTime = null
 }
 
 function updateSettings() {
@@ -350,6 +395,7 @@ function sync() {
 }
 
 function setAngle(view, pitch = .038) {
+  if (viewMove) viewMove.manual = true
   elevation = pitch
   if (orbiting) {
     orbiting = false
@@ -362,6 +408,12 @@ function setAngle(view, pitch = .038) {
 }
 
 function setAction(next) {
+  // 腾空后必须先找到落脚点。只记最后一次选择，起跳前仍可收步。
+  landingAction = null
+  if (playing && airborne()) {
+    landingAction = next
+    return
+  }
   if (next === 'ball') {
     layer = 3
     if (action !== 'life') setAction('life')
@@ -381,36 +433,53 @@ function setAction(next) {
     }
   }
   const scene = yardAction(next) || next === 'chase'
-  const preset = next in pitches || action in pitches
-  const keepView = !scene && !preset && (playing || (action && !yardAction(action) && action !== 'chase'))
+  const wasScene = yardAction(action) || action === 'chase'
+  const preset = next in pitches || action in pitches || wasScene || !action
+  const smoothView = playing && action && !scene && !wasScene
+  const mirror = playing && orbit && mirroredRoll(animator.control, next)
+  const azimuth = mirror ? -angles[next] : angles[next]
+  const target = preset ? pitches[next] ?? .038 : elevation
   if (scene) orbiting = false
+  viewMove = smoothView ? {
+    span, zoom, angle, pitch: elevation, target, manual: orbiting, time: 0,
+    duration: .74 + .23 * Math.abs(wrap(azimuth - angle))
+  } : null
+  if (!smoothView) {
+    span = frameSpan(next)
+    zoom = framing[next]
+    elevation = target
+  }
   drag = null
   delete stage.dataset.tool
-  if (companion) animator.mood = companion.savedMood
+  if (companion) {
+    animator.mood = companion.savedMood
+    if (companion.turn) animator.control = companion.turn.pose
+  }
   companion = orbit && (living || next === 'chase') ? new Companion(living, animator.mood) : null
-  if (!keepView) elevation = pitches[next] ?? .038
   if (living) {
-    animator = new Animator('sit', 0, 'calm')
+    if (!playing) animator = new Animator('sit')
+    animator.mood = 'calm'
     angle = angles.life
   } else if (next === 'ledge') {
     ledge = new Ledge()
     ledge.breeze = new YardBreeze()
     ledge.ball = new YardBall()
-    animator = new Animator('stand', 0, animator.mood)
+    ledge.preparing = playing
+    if (!playing) animator = new Animator('stand', 0, animator.mood)
     poseOnLedge(0)
-  } else if (!playing || touchAction(next)) {
-    // 独立互动从接触前的姿态开始，避免把上一段的站姿直接插值到仰卧。
-    animator = new Animator(next === 'chase' ? 'stand' : next, playing ? 0 : sampleTime[next], animator.mood)
+  } else if (!playing) {
+    animator = new Animator(next === 'chase' ? 'stand' : next, sampleTime[next], animator.mood)
   }
-  if (!playing || scene || preset || yardAction(action) || action === 'chase') zoom = framing[next]
+  // 场景可能直接驱动同名的站姿或步态，需要从当前帧重新接入。
+  if (playing && (scene || wasScene)) animator.action = null
   action = next
   position = living ? [-.148 * width, 0] : [0, 0]
   gait = living ? 'sit' : 'stand'
   pace = 0
   if (next === 'chase') setSpot(.74, -.26)
   mouse = [0, 0]
-  goalAngle = keepView || next === 'ledge' ? angle : angles[action]
-  if (!playing || preset) angle = goalAngle
+  goalAngle = next === 'ledge' || (!preset && !scene) ? angle : azimuth
+  if (!smoothView) angle = goalAngle
   sync()
 }
 
@@ -617,6 +686,7 @@ if (orbit) $('behind').onclick = () => {
 }
 if (orbit) orbit.onclick = () => {
   orbiting = !orbiting
+  if (viewMove) viewMove.manual = true
   goalAngle = angle
   mouse = [0, 0]
   sync()

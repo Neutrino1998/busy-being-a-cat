@@ -323,8 +323,13 @@ function trackLight(pose, focus, tap, time) {
 // 端坐与站立之间把重心暂时移到前爪上，两只后脚错开换步。
 function changeStance(goal, start, rising, time) {
   const weight = ease(time, .04, .55)
-  const load = sin(Math.PI * weight)
-  for (const key of ['head', 'hip', 'chest', 'seated']) goal[key] = mix(start[key], goal[key], weight)
+  // 中途反向时只走剩下的行程，重心和尾巴无需再做一次完整的摆动。
+  const distance = clamp(Math.abs(goal.seated[0] - start.seated[0]), 0, 1)
+  const load = sin(Math.PI * weight) * distance
+  // 单个向量随重心换边，四肢和尾巴的关节链各有自己的落点时序。
+  for (const key in goal) {
+    if (!Array.isArray(goal[key][0])) goal[key] = mix(start[key], goal[key], weight)
+  }
   goal.head[1] -= 4 * load
   goal.chest[1] -= 3.5 * load
   for (const key of ['foreL', 'foreR', 'hindL', 'hindR', 'tail']) {
@@ -338,12 +343,12 @@ function changeStance(goal, start, rising, time) {
         // 起立先解开爪前的尾巴，再抬尾尖。坐下按相反的轨迹贴地回收。
         const u = rising ? progress : 1 - progress
         // 垂尾跨到爪前时，按前后位移给侧摆留出半径，避免中途折回髋部。
-        const radius = max([0, 2, 6, 14, 25, 34][i], .6 * Math.abs(start.tail[i][2] - joint[2]))
+        const radius = max([0, 2, 6, 14, 25, 34][i] * distance, .6 * Math.abs(start.tail[i][2] - joint[2]))
         point[0] -= radius * sin(Math.PI * u)
         const height = ease(u, .25, 1)
         point[1] = mix(start[key][i], joint, rising ? height : 1 - height)[1]
       }
-      if (back && i === 1) point[1] += 6 * sin(Math.PI * t)
+      if (back && i === 1) point[1] += 6 * distance * sin(Math.PI * t)
       return point
     })
   }
@@ -393,7 +398,7 @@ class Animator {
     this.moodFrom = paused ? null : this.feeling
     this.moodStart = this.time
     this.mood = name
-    if (!paused || !apply) return
+    if (!paused || !apply || this.transition) return
     // 暂停时只预览表情与尾姿，不重启步态或移动已经落地的脚掌。
     const sample = controls(this.action, this.elapsed, this.phase, [0, 0], 0)
     apply(sample, this, 0)
@@ -403,30 +408,44 @@ class Animator {
     }
     this.pose = solvePose(this.control)
   }
+  // 老版只有起坐和短混合。网格版按实际支撑姿势提供更完整的过渡。
+  static connect(start, action, focus) {
+    const rise = action === 'stand'
+    const change = (rise && start.seated[0] > .5) || (action === 'sit' && start.seated[0] < .5)
+    const duration = change ? .68 : focus ? .14 : .32
+    return {
+      duration,
+      sample(goal, t) {
+        if (change) changeStance(goal, start, rise, t)
+        else blendControls(goal, start, smooth(t / duration), focus)
+      }
+    }
+  }
+  get preparing() {
+    return this.transition && this.transition.time < this.transition.delay
+  }
   step(dt, action, gaze, turn, damping, focus, reaction, sampleTime) {
     if (action !== this.action) {
-      this.changingStance = (this.action === 'sit' && action === 'stand') ||
-        (this.action === 'stand' && action === 'sit') ||
-        (action === 'sleep' && (this.action === 'stand' || this.control.travel[0] > .5))
-      this.previous = structuredClone(this.control)
+      // 只保留最新目的地。已显示的骨架控制量是新起点，弹簧速度和步态相位都保留。
+      this.transition = Animator.connect(structuredClone(this.control), action, focus, reaction)
+      this.transition.time = 0
+      this.alignPose = this.transition.alignPose
       this.action = action
-      this.elapsed = 0
+      this.elapsed = this.transition.offset ?? 0
     }
-    this.elapsed += dt
+    const path = this.transition
+    if (path) path.time += dt
+    if (!this.preparing) this.elapsed += dt
     this.time += dt
     this.phase = cycle(this.phase + dt * (focus?.cadence ?? reaction?.cadence ?? (action === 'run' ? runHz : walkHz)))
     // 陪伴时可以停在某个姿势，过渡、弹簧和抚摸反应仍按仿真时间继续。
     const goal = controls(action, sampleTime ?? this.elapsed, this.phase, gaze, turn, focus)
+    this.alignPose?.(goal)
     if (!focus) moods[action]?.(goal, this, turn, reaction)
     reaction?.pose(goal, focus)
-    if (this.previous) {
-      // 从正在显示的姿势换动作。追光时缩短过渡，留出拍爪的时间。
-      const layingDown = reaction && action === 'belly' && this.previous.seated[0] > .5
-      const duration = layingDown ? .84 : this.changingStance ? .68 : focus ? .14 : .32
-      const t = smooth(this.elapsed / duration)
-      if (t >= 1) this.previous = null
-      else if (this.changingStance) changeStance(goal, this.previous, action === 'stand', this.elapsed)
-      else blendControls(goal, this.previous, t, focus)
+    if (path) {
+      if (path.time >= path.duration) this.transition = null
+      else path.sample(goal, path.time)
     }
     // 急转由后脚支撑，两只前爪稍微错开跳起，避免贴地扫过半圈。
     if (focus && action !== 'tap') {

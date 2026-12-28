@@ -332,10 +332,15 @@ class Companion {
     return [(-.21 + .04 * sin(this.laps * 4)) * width, .045 * height]
   }
 
-  // 朝向由整次转身决定，只有四肢按步幅拆分。
+  // 即使已经面向目标，也要先把脚掌放回身下再平移。
+  get rising() {
+    const p = animator.pose
+    return p.seated[0] > .08 || max(p.rest[0], p.recline[0]) > .05 || max(p.bow[0], p.arch[0], p.dish[0]) > .18
+  }
+
   turnTo(dt, heading, quick = false) {
     const turn = wrap(heading - angle)
-    const rising = animator.pose.seated[0] > .08 || max(animator.pose.rest[0], animator.pose.recline[0]) > .05
+    const rising = this.rising
     if (!rising && Math.abs(turn) < .1) return false
     gait = 'stand'
     pace = 0
@@ -364,6 +369,7 @@ class Companion {
     this.cadence = gait === 'walk' ? max(.36, pace / walkStep) : null
     animator.step(dt, gait, [0, -.12], 0, +$('damping').value, null, this)
     const { p, center, count, bend } = turningPose(animator.control, turn, t)
+    turn.pose = p
     animator.pose = solvePose(p)
     animator.pose.bend = bend
     angle = wrap(turn.start + center)
@@ -485,7 +491,7 @@ class Companion {
 
   releaseJump() {
     this.jump = this.flight = null
-    animator.previous = null
+    animator.transition = null
     animator.action = 'stand'
     animator.elapsed = 0
     for (const key in animator.control) animator.velocity[key] = zeros(animator.control[key])
@@ -529,7 +535,7 @@ class Companion {
       const front = key.startsWith('fore')
       const side = key.endsWith('L') ? -1 : 1
       // 抬爪准备结束后，主动拍击的爪子由光点控制。
-      if (front && side === paw && gait === 'tap' && !animator.previous) continue
+      if (front && side === paw && gait === 'tap' && !animator.transition) continue
       const leg = p[key], pad = leg.at(-1), last = previous[key].at(-1)
       const step = this.steps[key]
       const t = step ? (this.clock - step.start) / (front ? .075 : .1) : 1
@@ -651,11 +657,11 @@ class Companion {
     const intent = Number(this.caught < 0 || this.lastMove > this.caught)
     this.focus += (intent - this.focus) * (1 - Math.exp(-dt * (intent ? 16 : 3.3)))
     if (this.jump) return this.jumpFrame(dt)
-    if (this.age < this.charge) {
+    if (this.age < this.charge || this.rising) {
       const [dx, dz] = groundOffset()
       const direction = this.room && this.high !== this.wantsHigh ? this.route(position).facing : Math.atan2(dx, dz)
       this.bearing = clamp(wrap(direction - angle), -1, 1)
-      gait = animator.pose.seated[0] > .45 && this.age < .11 ? 'sit' : 'stand'
+      gait = 'stand'
       animator.step(dt, gait, [this.bearing, -.8], 0, +$('damping').value, null, this)
       return
     }
@@ -716,7 +722,7 @@ class Companion {
       pace = 0
       return 'stand'
     }
-    if (!this.turn && Math.abs(wrap(heading - angle)) >= .1) return 'stand'
+    if (!this.turn && (this.rising || Math.abs(wrap(heading - angle)) >= .1)) return 'stand'
     const speed = min(walkStep * walkHz, distance * 5) * ease(this.age, .04, .32)
     pace = speed
     const amount = min(1, speed * dt / distance)
@@ -776,9 +782,8 @@ class Companion {
         }
         return 'sleep'
       case 'wake':
-        if (t < .65) return 'sit'
-        if (t < 1.31) return 'stand'
-        if (t > 1.31 + (this.laps % 2 ? archDuration : stretchDuration)) this.enter(this.laps % 2 ? 'toBowl' : 'wander')
+        // 起身由支撑转换接管，伸展从真正站起时开始计时。
+        if (t > (this.laps % 2 ? archDuration : stretchDuration)) this.enter(this.laps % 2 ? 'toBowl' : 'wander')
         return this.laps % 2 ? 'arch' : 'stretch'
       case 'pet':
         if (!this.high && this.pat - this.rubStart >= rollAfter) {
@@ -815,6 +820,7 @@ class Companion {
     }
     this.cadence = gait === 'walk' ? max(.36, pace / walkStep) : null
     animator.step(dt, gait, mouse, 0, +$('damping').value, null, this, gait === 'belly' ? this.age : undefined)
+    if (animator.preparing) this.age = max(0, this.age - dt)
     if (Math.abs(this.bend) + Math.abs(this.trail) > .001) {
       this.steer(0, 0, 0, dt)
       this.pivot(animator.pose)
@@ -862,16 +868,6 @@ class Companion {
       p.head[1] -= 5 * crouch
       p.chest[1] -= 3.5 * crouch
       for (const arm of [p.foreL, p.foreR]) arm[0][1] -= 3.5 * crouch
-      if (p.seated[0]) {
-        // 起扑前尾巴先从前爪旁向外绕开，直接插到身后会穿过腹部。
-        const free = ease(this.age / this.charge, 0, .87)
-        const back = [[-3, 11, -18], [-18, 12, -27], [-30, 13, -37], [-36, 17, -48], [-37, 25, -61], [-34, 31, -74]]
-        p.tail = p.tail.map((v, i) => {
-          const point = mix(v, back[i], free)
-          point[0] -= 45 * (i / 5) ** 2 * sin(Math.PI * free)
-          return point
-        })
-      }
     } else if (focus) {
       const lash = this.lash
       const angry = ease(this.effort, angryAfter, angryAfter + .32)

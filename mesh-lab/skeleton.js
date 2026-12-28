@@ -30,7 +30,11 @@ function tailPath(p, pelvis, thickness) {
   for (let i = 1; i < guide.length; i++) lengths.push(lengths[i - 1] + distance(guide[i], guide[i - 1]))
   // 跑动和扑跳时保留尾长。贴地盘尾时优先维持尾尖的落点。
   const lock = clamp(p.keepTailLength[0], 0, 1)
-  const scale = 1 + lock * (73 / max(.0001, lengths.at(-1)) - 1)
+  const length = max(.0001, lengths.at(-1))
+  // 竖尾切到垂尾时，朝向相反的尾节会在混合中抵消。尾尖离地时才补偿弧长。
+  const airborne = free * ease(points.at(-1)[1], 14, 42)
+  const extra = airborne * max(0, 60 - length)
+  const scale = 1 + ((1 - lock) * extra + lock * (73 - length)) / length
   const path = [root, pivot]
   let j = 1
   for (let k = 1; k <= 12; k++) {

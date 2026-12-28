@@ -1,12 +1,17 @@
-// 等 changeStance 落座，再向一侧卸重。以坐骨为支点，肩先落，脸颊最后贴住前爪。
-activities.sleep = time => {
-  const p = controls('sit', time, 0, [0, 0], 0)
-  const breath = sin(2.1 * time)
+// 以坐骨为支点，肩先落，脸颊最后贴住前爪。起身时沿同一条轨迹找回当前进度。
+function sleepShape(time) {
   const lean = ease(time, .67, 1.76)
   const drop = ease(time, 1.24, 2.59)
   const fold = ease(time, 1.78, 2.95)
   const tuck = ease(time, 2, 3.48)
   const curl = .3 * lean + .48 * drop + .22 * fold
+  return { lean, drop, tuck, curl }
+}
+
+activities.sleep = time => {
+  const p = controls('sit', time, 0, [0, 0], 0)
+  const breath = sin(2.1 * time)
+  const { lean, drop, tuck, curl } = sleepShape(time)
   const turn = sleepingHipYaw * curl
   p.rest = [curl, tuck]
   p.hip = mix(p.hip, [-7, 15.9, -11], lean)
@@ -56,13 +61,21 @@ activities.sleep = time => {
 }
 
 // 先侧躺，再用后腿带动骨盆翻开。爪子在随躯干滚转的局部空间里收腕、蹬腿。
+function bellyShape(t) {
+  const low = hold(t, .06, .79, 6.55, 7.34)
+  const twist = hold(t, .48, 1.45, 5.78, 6.7)
+  return { low, twist }
+}
+
 activities.belly = time => {
   const t = time % 7.6
   const p = controls('stand', 0, 0, [0, 0], 0)
-  const low = hold(t, .06, .79, 6.55, 7.34)
+  // 侧卧从松弛的垂尾开始，翻正时尾尖仍贴近地面。
+  carryTail(p, 0, 0, 0, 0)
+  const { low, twist } = bellyShape(t)
   const back = hold(t, .4, 1.27, 5.9, 6.8)
   const rock = sin(4.6 * t) * (hold(t, 1.08, 1.56, 2.31, 3.06) + hold(t, 3.7, 4.3, 5.2, 5.95))
-  const hips = -2.76 * hold(t, .48, 1.45, 5.78, 6.7) + .23 * rock
+  const hips = -2.76 * twist + .23 * rock
   const ribs = -2.18 * back + .16 * rock
   p.recline = [low, hips, ribs]
   p.hip = mix(p.hip, [6 + 5 * sin(hips), 19, -22], low)
@@ -200,16 +213,17 @@ activities.rollover = time => {
   const { t, released } = touchAt('rollover', time)
   const sit = controls('sit', time, 0, [0, 0], 0)
   if (t < 0) return sit
-  if (released > 7.34) {
-    changeStance(sit, activities.belly(7.34), false, released - 7.34)
+  const rollTime = max(0, released - .32)
+  if (rollTime > 7.08) {
+    changeStance(sit, activities.belly(min(7.34, rollTime)), false, rollTime - 7.08)
     return sit
   }
   petHead(sit, min(t, rollAfter), 0, .8, false, time)
   if (!released) return sit
-  const p = activities.belly(released)
-  if (released < 1.55) petResting(p, t, released, .8, false)
-  if (released < .85) p.squint[0] = 1
-  if (released < .84) blendControls(p, sit, ease(released, 0, .84))
+  const p = activities.belly(rollTime)
+  if (rollTime < 1.55) petResting(p, t, released, .8, false)
+  if (rollTime < .85) p.squint[0] = 1
+  if (released < .66) changeStance(p, sit, true, released)
   return p
 }
 
