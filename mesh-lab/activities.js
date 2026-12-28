@@ -79,6 +79,18 @@ activities.belly = time => {
   return p
 }
 
+// 在 IK 前对称翻转控制点，交换左右肢链。领巾仍按实际颈骨绑定。
+function mirrorBelly(p) {
+  for (const v of [p.hip, p.chest, p.head, p.angles, p.pupils, ...p.foreL, ...p.foreR, ...p.hindL, ...p.hindR, ...p.tail]) {
+    v[0] *= -1
+  }
+  p.angles[2] *= -1
+  p.recline[1] *= -1
+  p.recline[2] *= -1
+  p.ears.reverse()
+  Object.assign(p, { foreL: p.foreR, foreR: p.foreL, hindL: p.hindR, hindR: p.hindL })
+}
+
 activities.groom = time => {
   const p = controls('sit', time, 0, [0, 0], 0)
   const t = time % 4.9

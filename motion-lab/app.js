@@ -37,7 +37,7 @@ const framing = { life: 0, chase: 0, sit: 1, stand: 1, wave: 1, walk: .98, run: 
 const sampleTime = { life: 0, sit: 0, stand: 0, wave: 1.12, stretch: 1.71, belly: 2.6, ball: 1.55, walk: .22, run: .06, sleep: 2, groom: .88, eat: 1.06, chase: 0, ledge: .88 }
 const chaseSize = () => action === 'life' ? verandaScale() : min(width / 360, height / 300)
 const floorY = () => height * (action === 'life' || action === 'ledge' ? deck.floor : .38)
-const spotRange = () => height * (action === 'life' ? .14 : .18)
+const spotRange = () => height * .18
 const wrap = a => Math.atan2(sin(a), cos(a))
 
 // 追光时把鼠标映射到地面，给头、尾和脚各留出活动空间。
@@ -47,7 +47,7 @@ function setSpot(x, y) {
   const [dx, dz] = groundOffset()
   if (Math.abs(dx) > 12) paw = dx > 0 ? -1 : 1
   const side = -paw
-  const approach = side * clamp(Math.atan2(Math.abs(dx), dz), action === 'life' ? 0 : .54, 1.94)
+  const approach = side * clamp(Math.atan2(Math.abs(dx), dz), .54, 1.94)
   const tip = tapPoint(paw)
   const offset = projectPoint(tip, approach - Math.atan2(tip[0], tip[2]), chaseView)
   landing = spot.map((coord, i) => coord - offset[i] * chaseSize())
@@ -280,7 +280,7 @@ function sync() {
     orbit.hidden = interactive
     orbit.setAttribute('aria-pressed', orbiting)
   }
-  stage.setAttribute('aria-label', living ? '陪伴，摸头或按 M 安抚，点击木碗或按 F 喂饭，拨动条纹球或拖动光点逗猫，上方向键去高台，下方向键回地面，空格暂停或播放'
+  stage.setAttribute('aria-label', living ? '陪伴，摸头或按 M 安抚，持续摸头让它在地上翻身，仰卧时可以揉肚皮，点击木碗或按 F 喂饭，拨动条纹球或拖动光点逗猫，上方向键去高台，下方向键回地面，空格暂停或播放'
     : climbing ? '跳高台，按右方向键跳上木台，左方向键回到地面，空格暂停或播放'
     : chasing ? '追光，移动指针或按左右方向键放置光点，空格暂停或播放'
       : '黑猫预览，左右拖动或按方向键旋转，空格暂停或播放' + (orbit ? '，上下拖动调整俯仰' : ''))
@@ -305,7 +305,7 @@ function sync() {
   $('blend').disabled = layer < (orbit ? 3 : 2)
   $('stroke').disabled = layer !== 3
   $('tip').textContent = living && layer !== 3 ? tips[layer] : living
-    ? '点一下条纹球，或按住它向前甩。摸头、喂饭或拖光点可以打断追球。试试「吹阵风」，看它扑叶子。'
+    ? '在地上时，按住猫头一会儿，等它翻身再揉揉肚皮。也可以拨动条纹球，或点「吹阵风」看它扑叶子。'
     : climbing
     ? '点右边的木台让猫跳上去，点左边回地面。点选后猫会留在你选的位置，重选「跳高台」可恢复自动往返。'
     : chasing && orbit
@@ -313,6 +313,7 @@ function sync() {
     : chasing
       ? (playing ? '在画布里移动光点。黑猫会跑近、减速、压低肩膀，连拍两下，再按住光点。光圈亮起时，爪尖碰到了光点。' : '移动光点设定目标，按播放让黑猫追逐。这个模式下，黑猫会自动转向光点。')
       : moods[action] && layer === 3 ? '选「站立」后转到斜侧面，切换情绪看尾巴和眼睛。端坐和走路也能切换情绪，其他动作有各自的表情。' : tips[layer]
+  if (living) companion.ball.fitControls()
   updateSettings()
   draw()
   schedule()
@@ -354,7 +355,7 @@ function setAction(next) {
   const keepView = !scene && !bellyView && (playing || (action && !companion && action !== 'ledge' && action !== 'chase'))
   if (scene) orbiting = false
   drag = null
-  stage.classList.remove('petting', 'feeding')
+  delete stage.dataset.tool
   if (companion) animator.mood = companion.savedMood
   companion = orbit && (living || next === 'chase') ? new Companion(living, animator.mood) : null
   if (!keepView) elevation = next === 'belly' ? .48 : .038
@@ -599,8 +600,17 @@ stage.onpointerdown = event => {
   point(event)
 }
 stage.onpointermove = e => { if (e.target === stage && e.isPrimary) point(e) }
-stage.onlostpointercapture = () => { drag = null }
-stage.onpointerleave = () => { mouse = [0, 0]; stage.classList.remove('petting', 'feeding') }
+stage.onlostpointercapture = () => {
+  drag = null
+  if (action === 'life') companion.updateCursor()
+}
+stage.onpointerleave = () => {
+  mouse = [0, 0]
+  if (action === 'life') {
+    companion.pointer = null
+    delete stage.dataset.tool
+  }
+}
 document.onkeydown = event => {
   if (guide.open || event.target.closest('input, select, button, a')) return
   if (event.code === 'Space') {
@@ -615,15 +625,15 @@ document.onkeydown = event => {
   }
   if (action === 'life' && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
     event.preventDefault()
-    if (event.key === 'ArrowUp') companion.light(1, 0, true)
-    else companion.light(-.52, -.44)
+    if (event.key === 'ArrowUp') companion.light(.84, deck.floor + deck.top, true)
+    else companion.light(.32, .26)
     playing = true
     sync()
   }
   if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
     event.preventDefault()
     if (action === 'life') {
-      companion.light(event.key === 'ArrowRight' ? .8 : -.8, 0)
+      companion.light(event.key === 'ArrowRight' ? .89 : .11, .29)
       playing = true
       sync()
     } else if (action === 'ledge') {

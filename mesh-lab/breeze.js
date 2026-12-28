@@ -1,8 +1,8 @@
 // u、v 是叶片在地面上投影的位置，lift 是离地高度投到画面后的比例。
 // 眼睛追着空中的叶片走，脚下的路线只指向它将要落地的位置。
 class DriftingLeaf {
-  constructor(x, y, delay, duration, seed, size, color) {
-    Object.assign(this, { x, y, delay, duration, seed, size, color })
+  constructor(x, y, delay, duration, seed, size, species, color) {
+    Object.assign(this, { x, y, delay, duration, seed, size, species, color })
   }
 
   step(age) {
@@ -24,7 +24,7 @@ class DriftingLeaf {
       const arc = 6.75 * f * (1 - f) ** 2
       this.u -= this.dx * (1 - f) ** 2
       this.v -= this.dy * (1 - f) ** 2
-      this.lift += .049 * arc
+      this.lift += .052 * arc
       this.spin += 2.7 * f * (2 - f)
       this.roll += 1.42 * arc
     }
@@ -34,7 +34,7 @@ class DriftingLeaf {
     this.v -= exit * .42
     this.lift += .034 * sin(Math.PI * exit)
     this.spin += 6 * exit
-    this.tilt += .68 * sin(4 * Math.PI * exit)
+    this.tilt += .38 * sin(4 * Math.PI * exit)
   }
 
   bat(age) {
@@ -68,11 +68,15 @@ class YardBreeze {
     this.next = time + 21 + 4 * sin(time * .73)
     const direction = position[0] < 0 ? 1 : -1
     const seed = 1.4 * time
+    // 猫追最先落下的那片。每阵风都带来两片银杏和一片鸡爪槭。
+    const mapleFirst = cos(seed) < -.5
+    const gold = ['ginkgo', [1, .827, .267]]
+    const red = ['maple', [.88, .27, .12]]
     this.leaves = [
       new DriftingLeaf(.5 + direction * (.16 + .035 * cos(seed)), direction > 0 ? .197 : .241,
-        0, 3.28, seed, 1.24, [1, .567, .104]),
-      new DriftingLeaf(.26 + .06 * sin(seed), .155, .48, 3.87, seed + 2, .91, [.86, .356, .15]),
-      new DriftingLeaf(.865, .245, 1.14, 3.43, seed - 2, .97, [.87, .697, .20])
+        0, 3.28, seed, 1.24, ...(mapleFirst ? red : gold)),
+      new DriftingLeaf(.26 + .06 * sin(seed), .155, .48, 3.87, seed + 2, .91, ...(mapleFirst ? gold : red)),
+      new DriftingLeaf(.865, .245, 1.14, 3.43, seed - 2, .97, 'ginkgo', [.922, .635, .102])
     ]
   }
 

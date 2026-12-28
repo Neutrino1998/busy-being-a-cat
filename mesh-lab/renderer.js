@@ -193,7 +193,8 @@ ${yardLights}
 vec3 celLight(vec3 albedo, int id){
   vec3 p=gardenPosition;
   // 毛色与领巾压缩光照反差，碎叶影经过眼睛时仍能读出完整表情。
-  float lit=id<15 ? mix(.16,.86,shade(p,9.)) : smoothstep(.03,.97,shade(p,6.5));
+  float light=shade(p,.028);
+  float lit=id<15 ? mix(.16,.86,light) : smoothstep(.03,.97,light);
   float lampLight=localGlow(p);
   vec3 exposure=courtyardLight(p,lit*.86)+lampLight*vec3(.78,.405,.155);
   // Same swatch everywhere, including the underside, ears, legs and tail.
@@ -217,10 +218,7 @@ vec3 celLight(vec3 albedo, int id){
   if(id==16)c=mix(vec3(.41,.212,.132),vec3(.74,.433,.20),info.y)*exposure;
   if(id==17)c=albedo*exposure*(.84+.16*smoothstep(-.16,-.08,local.y));
   c=mix(albedo,c,shading);
-  if(laser.x>0.){
-    vec3 delta=beamDelta(p);
-    c+=vec3(.51,.043,.016)*(.75+.25*dusk)*exp(-22.*dot(delta,delta));
-  }
+  if(laser.x>0.)c+=laserBounce(beamDelta(p),light)*(id<15 ? .69 : .88);
   return c;
 }
 void main(){
@@ -495,6 +493,7 @@ function makeRenderer(canvas) {
   const yard = makeYard(gl, program, buffer, skinVS)
   gl.useProgram(mesh.id)
   gl.uniform1i(mesh.shadeMap, 2)
+  gl.uniform1i(mesh.sunDistance, 4)
   gl.disable(gl.DITHER)
   gl.useProgram(post.id)
   gl.uniform1i(post.depth, 1)

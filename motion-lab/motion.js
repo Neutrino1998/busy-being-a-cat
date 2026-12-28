@@ -400,7 +400,7 @@ class Animator {
     }
     this.pose = solvePose(this.control)
   }
-  step(dt, action, gaze, turn, damping, focus, reaction) {
+  step(dt, action, gaze, turn, damping, focus, reaction, sampleTime) {
     if (action !== this.action) {
       this.changingStance = (this.action === 'sit' && action === 'stand') ||
         (this.action === 'stand' && action === 'sit')
@@ -411,12 +411,14 @@ class Animator {
     this.elapsed += dt
     this.time += dt
     this.phase = cycle(this.phase + dt * (focus?.cadence ?? reaction?.cadence ?? (action === 'run' ? runHz : walkHz)))
-    const goal = controls(action, this.elapsed, this.phase, gaze, turn, focus)
+    // 陪伴时可以停在某个姿势，过渡、弹簧和抚摸反应仍按仿真时间继续。
+    const goal = controls(action, sampleTime ?? this.elapsed, this.phase, gaze, turn, focus)
     if (!focus) moods[action]?.(goal, this, turn)
     reaction?.pose(goal, focus)
     if (this.previous) {
       // 从正在显示的姿势换动作。追光时缩短过渡，留出拍爪的时间。
-      const duration = this.changingStance ? .68 : focus ? .14 : .32
+      const layingDown = reaction && action === 'belly' && this.previous.seated[0] > .5
+      const duration = layingDown ? .84 : this.changingStance ? .68 : focus ? .14 : .32
       const t = smooth(this.elapsed / duration)
       if (t >= 1) this.previous = null
       else if (this.changingStance) changeStance(goal, this.previous, action === 'stand', this.elapsed)

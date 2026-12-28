@@ -1,6 +1,7 @@
 """Build an orthographic garden with surrounding trees. Export reusable geometry for WebGL."""
 
 import json
+from bisect import bisect_right
 from functools import lru_cache
 from math import atan, cos, pi, sin
 from pathlib import Path
@@ -41,6 +42,11 @@ sun.rotation_euler = Vector((0.98, 0.59, -1)).to_track_quat('-Z', 'Y').to_euler(
 sun.data.angle = 0.005
 sun.data.energy = pi * 1.46
 sun.data.color = (1, 0.82, 0.53)
+autumn = {
+    'ginkgo': ('DB8A1C', 'EBA21A', 'E2AD1A', 'F7BD2E', 'FFD344'),
+    'maple': ('B3301B', 'DB3D21', 'E35417', 'F67825', 'F39423'),
+}
+autumn_colors = {color for ramp in autumn.values() for color in ramp}
 foliage = {
     'E5492E',
     'FFF5BB',
@@ -74,9 +80,11 @@ def palette(code):
     node = tree.nodes.new
     link = tree.links.new
     area = node('ShaderNodeEmission')
-    area.inputs[0].default_value = (*[k * z for k, z in zip(rgb, (0.35, 0.44, 0.59))], 1)
+    ambient = (0.75, 0.67, 0.58) if code in autumn_colors else (0.35, 0.44, 0.59)
+    area.inputs[0].default_value = (*[k * z for k, z in zip(rgb, ambient)], 1)
     key = node('ShaderNodeBsdfDiffuse')
-    key.inputs[0].default_value = (*[k * (0.22 if code in foliage else 0.65) for k in rgb], 1)
+    diffuse = 0.155 if code in autumn_colors else 0.22 if code in foliage else 0.65
+    key.inputs[0].default_value = (*[k * diffuse for k in rgb], 1)
     mix = node('ShaderNodeAddShader')
     link(key.outputs[0], mix.inputs[0])
     link(area.outputs[0], mix.inputs[1])
@@ -95,7 +103,7 @@ def wood(b, shape):
     last = None
     for j in range(steps + 1):
         t = j / steps
-        radius = 1 - (0.46 if trunk else 0.64) * t + 0.14 * (1 - t) ** 6
+        radius = 1 - (0.46 if trunk else 0.38) * t + 0.14 * (1 - t) ** 6
         center = wood_center(t, trunk)
         ring = []
         for i in range(sides):
@@ -112,47 +120,69 @@ def wood(b, shape):
     b.faces.new(last)
 
 
-def leaf_fan(b):
-    # One reusable spray. Curl the tips out of the fan plane so the silhouette
-    # still reads from a low sun angle. All the petioles meet at the joint.
-    stem = b.verts.new((0, 0, 0))
-    for i in range(9):
-        a = 2.4 * i + 0.3 * cos(1.3 * i)
-        tilt = 0.95 - 0.19 * i
-        axis = Matrix.Rotation(a, 3, 'Z') @ Matrix.Rotation(-tilt, 3, 'Y')
-        length = 0.40 + 0.095 * sin(4 * a) + 0.014 * i
-        width = length * (0.27 + 0.045 * cos(a))
-        last = None
-        for u, w in [(0.24, 0.59), (0.52, 1), (0.79, 0.68)]:
-            row = []
-            for k in (-1, 0, 1):
-                lift = 0.15 * sin(pi * u) - 0.11 * u * u - 0.08 * abs(k) * w
-                sweep = 0.5 * sin(a) * u ** 2
-                row.append(b.verts.new(axis @ Vector((length * u, width * (w * k + sweep), length * lift))))
-            for k in (0, 1):
-                face = (last[k], row[k], row[k + 1], last[k + 1]) if last else (stem, row[k], row[k + 1])
-                b.faces.new(face)
-            last = row
-        tip = b.verts.new(axis @ Vector((length, 0.5 * width * sin(a), -0.14 * length)))
-        for k in (0, 1):
-            b.faces.new((last[k], tip, last[k + 1]))
+# Half contours, traced from the tip or notch down to the stalk.
+leaf_profiles = {
+    'ginkgo': [
+        (0, 0.147), (0.042, 0.312), (0.09, 0.346), (0.16, 0.335),
+        (0.23, 0.296), (0.28, 0.278), (0.321, 0.219), (0.35, 0.204),
+        (0.378, 0.139), (0.377, 0.096), (0.33, 0.09), (0.22, 0.051),
+        (0.15, 0.016), (0.085, -0.051), (0.04, -0.123), (0.014, -0.21), (0, -0.218),
+    ],
+    'maple': [
+        (0, 0.425), (0.047, 0.26), (0.08, 0.233), (0.061, 0.096), (0.151, 0.206),
+        (0.174, 0.2), (0.326, 0.287), (0.25, 0.137), (0.257, 0.117), (0.128, 0.028),
+        (0.234, 0.036), (0.255, 0.005), (0.407, -0.036), (0.285, -0.082), (0.277, -0.106),
+        (0.198, -0.13), (0.123, -0.115), (0.041, -0.092), (0, -0.115),
+    ],
+}
+
+
+def autumn_leaf(b, species, size=1.0, branch=None):
+    half = leaf_profiles[species]
+    if branch is not None:
+        # Keep the notch and lobe tips in the lower resolution shadow geometry.
+        keep = (0, 2, 5, 7, 9, 12, 14, 16) if species == 'ginkgo' else (0, 3, 6, 8, 9, 12, 15, 18)
+        half = [half[i] for i in keep]
+
+    def vertex(x, y, offset=0):
+        z = 0.078 * abs(x) + 0.37 * x * x + 0.4 * y * y + 0.17 * x * y + offset
+        if branch is None:
+            point = Vector((y, x, z * 0.36))
+        else:
+            # At the twig, pivot about the stalk and let the outer edge droop.
+            point = branch @ Vector((y + 0.41, x, z - 0.065 - 0.10 * (y + 0.34) ** 2))
+        return b.verts.new(point * size)
+
+    center = vertex(0, 0.055 if species == 'ginkgo' else -0.035)
+    rim = [vertex(x, y) for x, y in half + [(-x, y) for x, y in half[-2:0:-1]]]
+    for a, c in zip(rim, rim[1:] + rim[:1]):
+        b.faces.new((center, a, c))
+    stalk = [(-0.015, -0.41), (-0.012, -0.082), (0.012, -0.082), (0.015, -0.41)]
+    b.faces.new([vertex(x, y, -0.002) for x, y in stalk])
+
+
+def leaf_fan(b, species):
+    leaves = [(-1.18, 0.14, 0.71), (1.14, 0.19, 0.8), (0.14, 0.11, 1.10), (-0.48, 0.98, 0.62)]
+    for j, (azimuth, elevation, size) in enumerate(leaves):
+        rotation = (
+            Matrix.Rotation(azimuth, 3, 'Z')
+            @ Matrix.Rotation(-elevation, 3, 'Y')
+            @ Matrix.Rotation(0.26 * sin(j * 1.64), 3, 'X')
+        )
+        autumn_leaf(b, species, size, rotation)
 
 
 @lru_cache(None)
 def mesh(shape, color):
     out = bpy.data.meshes.new(shape + color)
     b = bmesh.new()
-    if shape in ('petal', 'blade', 'fallen'):
+    if shape in leaf_profiles:
+        autumn_leaf(b, shape)
+    elif shape in ('petal', 'blade'):
         # Sections run from the stem to the tip. Petals cup up at the rim,
         # leaves fold down on either side of a raised midrib.
         if shape == 'petal':
             profile = [(0, 0.10), (0.26, 0.43), (0.58, 0.91), (0.76, 1), (0.90, 0.84), (0.98, 0.48), (1, 0.04)]
-        elif shape == 'fallen':
-            # Narrow petiole at the heel, curled tip and a central rib at y=0.
-            profile = [
-                (-0.45, 0.01), (-0.29, 0.01), (-0.2, 0.14), (-0.06, 0.19),
-                (0.1, 0.165), (0.26, 0.08), (0.36, 0.005),
-            ]
         else:
             profile = [(0, 0.04), (0.2, 0.72), (0.46, 1), (0.7, 0.9), (0.88, 0.54), (0.96, 0.25), (1, 0.015)]
         last = None
@@ -161,8 +191,6 @@ def mesh(shape, color):
             for side in (-1, 0, 1):
                 if shape == 'petal':
                     lift = 0.27 * u**2 + 0.082 * w * abs(side)
-                elif shape == 'fallen':
-                    lift = 0.27 * u**2 + 0.26 * w * abs(side)
                 else:
                     lift = 0.19 * sin(pi * u) - 0.095 * w * abs(side)
                 section.append(b.verts.new((u, side * w, lift)))
@@ -174,8 +202,8 @@ def mesh(shape, color):
         bmesh.ops.create_cube(b, size=2)
     elif shape in ('trunk', 'branch', 'twig'):
         wood(b, shape)
-    elif shape == 'leaf_fan':
-        leaf_fan(b)
+    elif shape.endswith('_fan'):
+        leaf_fan(b, shape.removesuffix('_fan'))
     elif shape in ('circle', 'pot'):
         bmesh.ops.create_cone(
             b, cap_ends=True, segments=32, radius1=0.76 if shape == 'pot' else 1, radius2=1, depth=2
@@ -267,7 +295,7 @@ door_x, door_w, door_h = 2.94, 3.06, 5.55
 sill = 0.31
 stile = 0.39
 latch_x = door_x + (door_w - stile) / 2
-latch_z = sill + 0.48 * door_h
+latch_z = sill + 0.55 * door_h
 rail = latch_z - 0.08
 middle = sill + door_h / 2
 step_width, step_depth = door_w + 0.86, 1.33
@@ -364,35 +392,44 @@ for side in (-1, 1):
 
 group = 'Porch light'
 lamp_x = door_x - w - 0.65
-lamp = garden(lamp_x, -0.54, 2.67)
-solid(lamp_x, -0.25, 2.695, 0.165, 0.43, 0.374, '29444B')
-put('circle', garden(lamp_x, -0.54, 2.39), (0.182, 0.182, 0.038), '2C4344')
+lamp_z = latch_z - 0.2
+lamp = garden(lamp_x, -0.54, lamp_z)
+solid(lamp_x, -0.077, lamp_z + 0.06, 0.25, 0.16, 0.47, '29444B')
+solid(lamp_x, -0.32, lamp_z + 0.21, 0.10, 0.37, 0.092, '345051')
+put('circle', garden(lamp_x, -0.54, lamp_z - 0.28), (0.192, 0.192, 0.038), '2C4344')
+put('circle', garden(lamp_x, -0.54, lamp_z - 0.329), (0.121, 0.121, 0.017), 'BB7533')
 put('circle', lamp, (0.17, 0.17, 0.25), 'FFE1A0')
-put('pot', garden(lamp_x, -0.54, 2.964), (0.268, 0.268, 0.078), '2C4647', (pi, 0, 0))
-put('2', garden(lamp_x, -0.54, 3.076), (0.082, 0.082, 0.084), 'BB7533')
+put('pot', garden(lamp_x, -0.54, lamp_z + 0.294), (0.268, 0.268, 0.078), '2C4647', (pi, 0, 0))
+put('2', garden(lamp_x, -0.54, lamp_z + 0.406), (0.082, 0.082, 0.084), 'BB7533')
 for i in range(4):
     put(
         'circle',
-        garden(lamp_x + cos(i * pi / 2) * 0.17, -0.54 + sin(i * pi / 2) * 0.17, 2.67),
+        garden(lamp_x + cos(i * pi / 2) * 0.17, -0.54 + sin(i * pi / 2) * 0.17, lamp_z),
         (0.018, 0.018, 0.252),
         '345051',
     )
 
 group = 'Kitchen window'
-solid(7.2, -0.037, 3.3, 3.65, 0.20, 3.26, 'FFF4D3')
-solid(7.2, -0.181, 3.3, 3.4, 0.11, 3.1, '5C9893')
-for x in [6.43, 7.97]:
-    solid(x, -0.321, 3.25, 1.42, 0.063, 2.78, '699494')
-    solid(x, -0.365, 3.15, 1.39, 0.049, 0.11, '6FB0A0')
-solid(7.2, -0.281, 1.67, 3.91, 0.69, 0.2, 'FFEDCB')
-solid(7.2, -0.388, 3.15, 0.134, 0.09, 2.82, '66A08D')
-for x in (5.61, 8.79):
-    solid(x, -0.355, 3.15, 0.135, 0.11, 2.82, '548B79')
-for x in (6.42, 7.97):
-    solid(x, -0.395, 2.6, 1.41, 0.09, 0.085, '63A292')
-    solid(x, -0.401, 1.842, 1.41, 0.1, 0.128, '497669')
-for x in (5.83, 8.5):
-    solid(x, -0.17, 1.44, 0.21, 0.345, 0.265, 'DAB685')
+win_x, win_w = 7.2, 3.32
+bottom, top = 1.75, 4.79
+mid, span = (bottom + top) / 2, top - bottom
+solid(win_x, -0.055, mid, win_w + 0.34, 0.22, span + 0.3, 'FFF4D3')
+solid(win_x, -0.215, mid, win_w + 0.09, 0.18, span + 0.08, '497669')
+# One continuous pane behind the muntins. Seat both stiles and the meeting
+# rail in the full-width cross rails so the angled camera sees no daylight.
+solid(win_x, -0.31, mid, win_w - 0.18, 0.08, span - 0.18, '699494')
+for z in (2.58, 3.24, 3.9):
+    solid(win_x, -0.365, z, win_w - 0.15, 0.082, 0.075, '6FB0A0')
+for side in (-1, 1):
+    solid(win_x + side * (win_w - 0.15) / 2, -0.354, mid, 0.15, 0.167, span, '548B79')
+    solid(win_x + side * 1.33, -0.234, bottom - 0.31, 0.21, 0.442, 0.265, 'DAB685')
+solid(win_x, -0.378, mid, 0.142, 0.15, span - 0.19, '66A08D')
+for z in (bottom + 0.075, top - 0.075):
+    solid(win_x, -0.367, z, win_w, 0.20, 0.15, '497669')
+solid(win_x, -0.395, bottom + 0.151, win_w - 0.3, 0.127, 0.034, '79B6A1')
+solid(win_x, -0.243, bottom - 0.124, win_w + 0.34, 0.57, 0.175, 'E7C59F')
+solid(win_x, -0.30, bottom - 0.02, win_w + 0.57, 0.76, 0.095, 'FFEDCB')
+window_light = garden(win_x, -0.38, bottom + 0.76)
 
 group = 'Flower jars'
 
@@ -561,17 +598,17 @@ twig(spout + axis * 0.086, spout + axis * 0.128, 0.156, 'EDB755')
 
 # Dry leaves share a mesh with the ones blown across the courtyard.
 group = 'Fallen leaves'
-for x, y, a, scale, color in [
-    (0.89, 8.58, 0.88, 0.91, 'D96837'),
-    (2.79, 3.7, 2.27, 0.81, 'D9A931'),
-    (5.02, 3.02, 0.71, 0.94, 'DC9330'),
-    (6.04, 9.02, 1.25, 0.83, 'D96837'),
-    (8.68, 5.48, -0.83, 0.85, 'D9A931'),
-    (11.48, 5.92, 0.69, 0.94, 'D96837'),
-    (0.86, 9.51, 2.39, 0.73, 'D89035'),
-    (8.19, 12.13, 2.93, 0.77, 'D89035'),
+for species, x, y, a, scale, tone in [
+    ('ginkgo', 0.89, 8.58, 1.12, 1.05, 4),
+    ('maple', 2.79, 3.7, 2.27, 0.93, 2),
+    ('ginkgo', 5.02, 3.02, 1.35, 1.08, 3),
+    ('ginkgo', 6.04, 9.02, 1.82, 0.95, 4),
+    ('maple', 8.68, 5.48, -1.17, 0.98, 1),
+    ('ginkgo', 11.48, 5.92, 0.69, 1.08, 4),
+    ('ginkgo', 1.25, 9.68, 2.64, 0.84, 2),
+    ('maple', 8.19, 12.13, 2.93, 0.88, 3),
 ]:
-    put('fallen', (x, y, 0.021), (scale,) * 3, color, a)
+    put(species, (x, y, 0.009), (scale,) * 3, autumn[species][tone], a)
 
 # Rooted trees surround the camera gate. The whole tree casts into the yard,
 # including the trunk when the sun is low. Keep foreground foliage off the lens.
@@ -588,56 +625,59 @@ def radial(angle, length, rise):
     return Vector((length * cos(angle), length * sin(angle), rise))
 
 
-def spray(base, direction, size):
-    # Shape the volume of each crown lobe first, then break up its rim with small fans.
-    for i in range(5):
-        a = direction + i * 2.4
-        height = 0.64 - 0.21 * i + rand(-0.1, 0.1)
-        tip = base + radial(a, size * rand(0.29, 0.62), size * height)
-        limb(base, tip, 0.041 * size, 'twig')
-        color = rng.choice(['779C48', '6FAA4A'] if i < 2 else ['327256', '477F58', '639B5B'])
-        span = size * rand(0.79, 1.22)
-        put('leaf_fan', tip, (span, span, span), color, (rand(-0.4, 0.4), -height * 0.6, a))
+def spray(species, base, direction, size, inner=False):
+    # Leave windows of sunlight between the main branches.
+    tufts = [(0.19, 0.72), (0.48, 0.49), (0.55, 0.55), (0.71, 0.15), (0.73, 0.05), (0.66, -0.03)]
+    for i, (reach, rise) in enumerate(tufts[:4] if inner else tufts):
+        a = direction + i * 2.4 + rand(-0.25, 0.25)
+        lift = rise + rand(-0.11, 0.12)
+        dist = reach * rand(0.74, 1.11)
+        tip = base + radial(a, dist * size, size * lift * (0.66 if species == 'maple' else 1))
+        limb(base, tip, 0.014 * size, 'twig')
+        light = 0.53 * lift + 0.19 * (tip.z - 7) + 0.14 * sin(tip.x * 1.3 + tip.y) + rand(-0.18, 0.22)
+        color = autumn[species][bisect_right((-0.46, -0.05, 0.2, 0.63), light)]
+        span = size * rand(0.92, 1.19)
+        put(species + '_fan', tip, (span,) * 3, color, (rand(-0.37, 0.37), -lift * 0.76, a))
 
 
-def tree(x, y, scale, phase, spread, count):
-    # Low stone tree pit with soil above paving level.
+def tree(species, x, y, scale, phase, spread):
     put('circle', (x, y, 0.064), (1.43, 1.43, 0.073), 'B89870')
     put('circle', (x, y, 0.136), (1.44, 1.44, 0.038), 'F1CEA1')
     put('circle', (x, y, 0.172), (1.26, 1.26, 0.02), '8D644A')
     root = Vector((x, y, 0.17))
-    fork = root + radial(phase + 0.65, 0.56, 2.5 * scale)
-    crown = fork + radial(phase - 1.57, 0.53, 1.36 * scale)
-    limb(root, fork, 0.44 * scale, 'trunk')
-    leader = limb(fork, crown, 0.25 * scale)
-    # Spread forks vertically instead of radiating all limbs from the same knot.
+    fork = root + radial(phase + 0.56, 0.49, 3.18 * scale)
+    limb(root, fork, 0.47 * scale, 'trunk')
+    leader = limb(fork, fork + radial(phase + 2.23, 0.71, 4.99 * scale), 0.305 * scale)
     axis = leader.rotation_euler.to_matrix() @ Matrix.Diagonal(leader.scale)
-    for i in range(count):
-        a = phase + i * 2.4 + rand(-0.24, 0.24)
-        level = i / (count - 1)
-        progress = round(level * 5) / 5
-        start = fork + axis @ wood_center(progress)
-        reach = spread * rand(2.75, 3.68) * (1 - 0.76 * level ** 2)
-        bend = start + radial(a, reach * 0.51, scale * rand(0.72, 1.42))
-        limb(start, bend, 0.18 * scale)
+    # Attachment along the leader, lateral reach and height of each crown lobe.
+    branches = [
+        (0, 4.78, 5.1), (0.2, 3.79, 6.48), (0.2, 4.59, 5.87), (0.4, 4.08, 6.79), (0.4, 3.34, 6.3),
+        (0.6, 2.97, 7.23), (0.6, 3.67, 7.53), (0.8, 2.17, 8.75), (0.8, 2.24, 7.94), (1, 1.27, 9.1),
+    ]
+    for i, (level, width, height) in enumerate(branches):
+        a = phase + 2.4 * i + rand(-0.22, 0.22)
+        start = fork + axis @ wood_center(level)
+        reach = spread * width * rand(0.84, 1.05)
+        bend = start + radial(a - 0.21, 0.54 * reach, (height * scale - start.z) * rand(0.48, 0.78))
+        radius = (0.219 - 0.084 * level) * scale
+        limb(start, bend, radius)
         for side in (-1, 1):
-            angle = a + side * rand(0.28, 0.82)
-            end = bend + radial(angle, reach * rand(0.33, 0.63), scale * rand(0.46, 1.48))
-            limb(bend, end, 0.109 * scale)
+            angle = a + side * rand(0.29, 0.86)
+            end = bend + radial(angle, rand(0.45, 0.65) * reach, height * scale - bend.z + rand(-0.38, 0.39))
+            child = radius * 0.62 * (0.76 if side == 1 else 0.61)
+            limb(bend, end, child)
             for turn in (-1, 1):
-                heading = angle + turn * rand(0.6, 1.52)
-                tip = end + radial(heading, rand(0.42, 0.93), rand(-0.28, 0.71))
-                limb(end, tip, 0.073 * scale, 'twig')
-                spray(tip, heading, rand(0.85, 1.18))
-        if i % 2:
-            inner = bend + radial(a + 0.9, 0.67, 0.72)
-            limb(bend, inner, 0.087 * scale)
-            spray(inner, a, 1.08)
-    for i in range(5):
-        a = 2.4 * i
-        base = root + radial(a, 0.81, 0.032)
-        for k in range(4):
-            blade(base, a + k * 1.56, rand(0.23, 0.49), 0.086, rand(0.22, 1.15), '639B5B')
+                heading = angle + turn * rand(0.49, 1.58)
+                tip = end + radial(heading, rand(0.52, 1.19) * spread, rand(0.05, 0.61) * scale)
+                limb(end, tip, child * 0.62 * (0.8 if turn == -1 else 0.62), 'twig')
+                spray(species, tip, heading, rand(0.93, 1.36))
+        if i % 3 != 2:
+            inner = bend + radial(a + 1.54, 0.61, 0.82)
+            limb(bend, inner, radius * 0.34)
+            spray(species, inner, a + 1.13, 1.03, inner=True)
+    for j in range(22):
+        a = j * 2.4
+        blade(root + radial(a, rand(0.66, 1.04), 0.031), a, rand(0.16, 0.5), 0.087, rand(0.36, 1.11), '979143')
 
 
 # Short white flowers and overhanging leaves grow along the front edge.
@@ -667,13 +707,13 @@ for x in [7.27, 11.32]:
     for y in [front + 0.24, front + deep - 0.29]:
         box(x, y, 0.16, 0.344, 0.356, 0.138, '2E5352')
 
-wind_root = 3.6
+wind_root = 5.12
 group = 'Orchard West'
-tree(-4.49, 5.85, 1.13, -0.38, 1.18, 10)
+tree('ginkgo', -5.02, 5.92, 1.08, -0.16, 0.90)
 group = 'Orchard East'
-tree(16.05, 7.84, 1.04, 2.46, 1.27, 9)
+tree('ginkgo', 16.47, 6.95, 1.00, 2.35, 0.91)
 group = 'Orchard South'
-tree(8.48, -4.88, 0.96, 1.32, 0.98, 8)
+tree('maple', 7.13, -5.88, 0.745, 1.62, 0.964)
 
 bpy.context.preferences.filepaths.save_version = 0
 for area in bpy.context.screen.areas:
@@ -703,8 +743,12 @@ for ob in scene.objects:
         else 0
     )
     kind = ob.data['shape']
-    if kind in ('blade', 'leaf_fan', 'petal', 'fallen'):
-        tag = {'blade': 1, 'leaf_fan': 1, 'petal': 5, 'fallen': 6}[kind]
+    if kind == 'blade' or kind.endswith('_fan'):
+        tag = 1
+    elif kind == 'petal':
+        tag = 5
+    elif kind in leaf_profiles:
+        tag = 6
     if ob.modifiers:
         kind = ob.data.name
     root = ob.get('wind_root', 0)
@@ -723,9 +767,12 @@ for ob in scene.objects:
                     verts.extend(point)
                 faces.append(seen[point])
         groups[key] = [ob.visible_camera, verts, faces, [], root]
+        if kind in leaf_profiles:
+            groups[key].append(kind)  # Drifting leaves reuse the corresponding ground mesh.
     groups[key][3].extend([round(v, 5) for row in ob.matrix_world[:3] for v in row] + rgb + [tag])
 (here / 'garden.js').write_text(
     f'const yardPitch = {pitch}\nconst porchLamp = {[round(c, 5) for c in lamp]}\n'
+    f'const windowLight = {[round(c, 5) for c in window_light]}\n'
     f'const yardBounds = {json.dumps(bounds)}\nconst gardenMeshes='
     + json.dumps(list(groups.values()), separators=(',', ':'))
     + '\n'

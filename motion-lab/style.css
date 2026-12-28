@@ -271,8 +271,6 @@ dialog.comparison { width: min(94vw, 94dvh, 960px); padding: clamp(16px,2.4vw,28
 
 #stage.life { cursor: crosshair }
 #stage.life:active { cursor: crosshair }
-#stage.life.petting { cursor: grab }
-#stage.life.petting:active { cursor: grabbing }
 #stage:is(.life,.ledge)::before { display: none }
 #room { position: absolute; inset: 0; width: 100%; height: 100% }
 #stage:not(.life) #heart { display: none }

@@ -13,12 +13,42 @@
 #dayPanel #dayClock { flex: 3; min-width: 70px; height: 24px }
 #dayReadout { min-width: 45px; text-align: center; font-size: 14px; font-variant-numeric: tabular-nums; color: #553c2b }
 #stage.yard .bottom #hint { display: none }
+#stage.yard .top { top: min(2.1%, 14px) }
+#stage.yard #status { height: 32px }
 #gust { border: 1px solid #dacdbb9c; border-radius: 30px; padding: 8px 14px; color: #473a2e; background: #fffaf0ed }
 #gust:hover { background: white; border-color: #bfa686 }
 #gust:disabled { opacity: 1; color: #796a57; background: #fffaf0c7 }
-@media (max-width: 680px) { #gust { padding: 6px 9px } }
+@media (max-width: 680px) {
+  #gust { padding: 6px 9px }
+  #stage.yard #status { height: 27px }
+}
 #stage.yard .ground, #stage.yard #spot { display: none }
-#stage.life.feeding { cursor: pointer }
+/* Keep the beam origin clear of the pen. Native cursors stay responsive during a drag. */
+#stage.life.yard {
+  cursor: url("data:image/svg+xml,\
+    <svg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'>\
+    <g stroke='%23fff3db' stroke-linecap='round' stroke-linejoin='round'>\
+    <path d='M4 4L11 11' stroke-width='3.5'/>\
+    <path d='M4 4L11 11' stroke='%23ed473b' stroke-width='1.8'/>\
+    <g transform='rotate(-45 16 16)'>\
+    <rect x='11' y='5' width='10' height='28' rx='3.5' fill='%23352b2a' stroke-width='1.6'/>\
+    <path d='M12.7 13H19.3V28H12.7Z' fill='%234a8176' stroke='none'/>\
+    <path d='M13.4 10H18.6M13.4 29H18.6' stroke='%23f6bc72' stroke-width='2.1'/>\
+    <circle cx='16' cy='17' r='2.2' fill='%23f15c46' stroke='%23352b2a' stroke-width='1.4'/>\
+    </g>\
+    </g>\
+    </svg>") 3 3, crosshair;
+}
+#stage.life:is([data-tool=pet], [data-tool=ball]) {
+  cursor: url("data:image/svg+xml,\
+    <svg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'>\
+    <g transform='rotate(-15 16 16)' stroke-linejoin='round'>\
+    <path d='M9 17V7a2.4 2.4 0 0 1 4.8 0v6-9a2.4 2.4 0 0 1 4.8 0v9-7a2.4 2.4 0 0 1 4.8 0v8-4a2.4 2.4 0 0 1 4.8 0v9c0 7-4.2 11-11 11-5 0-7.6-2.5-10-6l-4-6.3C1 14 5 12 7 14Z' fill='%23fff1d6' stroke='%23382c29' stroke-width='1.9'/>\
+    <path d='M18 25c-2-1.5-5-3.5-5-6a2.75 2.75 0 0 1 5-1 2.75 2.75 0 0 1 5 1c0 2.5-3 4.5-5 6' fill='%23e77655'/>\
+    </g>\
+    </svg>") 12 7, grab;
+}
+#stage.life[data-tool=food] { cursor: pointer }
 @media (max-width: 680px), (min-width: 861px) and (max-width: 1100px) {
   #dayPanel:not([hidden]) { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)) }
   #dayPanel #dayClock { grid-column: span 3; width: 100% }

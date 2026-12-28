@@ -20,7 +20,7 @@ class Companion {
     this.clock = 0
     this.laps = 0
     this.eaten = 0
-    this.pat = -10
+    this.rubStart = 0
     this.lastMove = -10
     this.caught = -10
     this.effort = 0
@@ -34,6 +34,13 @@ class Companion {
   }
 
   enter(state) {
+    if (state === 'belly') {
+      // 就近侧卧，贴近边缘时让头朝院子里。坐姿可以边降低重心边转向。
+      const room = width / 2 - 75 * chaseSize()
+      const left = Math.abs(position[0]) > room ? position[0] > 0 : sin(angle) < -.3
+      this.rollTo = left ? -angles.belly : angles.belly
+      this.rollFrom = this.state === 'pet' && !this.standing && Math.abs(wrap(this.rollTo - angle)) < 1.65 ? angle : null
+    } else this.pat = -10
     this.state = state
     this.age = 0
     if (state === 'wander') mouse = [0, 0]
@@ -63,7 +70,18 @@ class Companion {
     const size = scale * rig.headScale
     const cx = x + scale * rig.head[0], cy = height - y - scale * rig.head[1]
     this.head = { cx, cy, size }
-    const t = this.state === 'pet' ? this.age % 1.05 : 1
+    // 翻身时头顶也跟着转。肚皮的触摸区跟随胸廓和骨盆之间的脊柱。
+    const up = rig.axes[1]
+    this.crown = [cx + 10 * size * up[0], cy - 10 * size * up[1]]
+    this.belly = null
+    if (this.state === 'belly' && animator.pose.recline[0] > .55) {
+      const [bx, by] = projectPoint(mix(animator.pose.hip, animator.pose.chest, .5), angle, chaseView)
+      this.belly = [x + bx * scale, height - y - by * scale]
+    }
+    // 指针停住时，球和猫仍会进出命中区域。这里只换光标，不触发摸头。
+    if (this.pointer && !drag) this.updateCursor()
+    const beat = (this.clock - this.rubStart) % 1.05
+    const t = this.petting && this.clock - beat <= this.pat + .04 ? beat : 1
     const heart = $('heart')
     heart.style.opacity = hold(t, 0, .12, .55, .96)
     if (t < 1) {
@@ -73,26 +91,39 @@ class Companion {
     }
   }
 
+  hitAt(x, y) {
+    const [tx, ty, r] = this.ball.screen(width, height)
+    if (Math.hypot(x - tx, height - y - ty - r * cos(chaseView)) <= max(18, r * 1.2)) return 'ball'
+    const [bx, by] = bowlCenter()
+    if (Math.hypot((x - bx) / 26, (height - y - by - 9 * chaseSize()) / 17) < max(chaseSize(), 1.15)) return 'food'
+    if (!this.jump && Math.hypot((x - this.crown[0]) / 30, (y - this.crown[1]) / 25) < this.head.size) return 'pet'
+    if (this.belly && Math.hypot((x - this.belly[0]) / 32, (y - this.belly[1]) / 22) < this.head.size) return 'pet'
+    return 'light'
+  }
+
+  updateCursor(kind = this.pointer && this.hitAt(...this.pointer)) {
+    const tool = kind || 'light'
+    if (stage.dataset.tool !== tool) stage.dataset.tool = tool
+  }
+
   point(event) {
-    if (!this.head) return
+    if (!this.head || (drag && drag.id !== event.pointerId)) return
     const box = stage.getBoundingClientRect()
     const x = event.clientX - box.left - stage.clientLeft
     const y = event.clientY - box.top - stage.clientTop
-    const { cx, cy, size } = this.head
-    const dx = (x - cx) / size, dy = (y - cy) / size
-    const over = !this.jump && Math.hypot(dx / 30, (dy + 10) / 25) < 1
     const down = event.type === 'pointerdown'
-    const [bx, by] = bowlCenter()
-    const dish = Math.hypot((x - bx) / 26, (height - y - by - 9 * chaseSize()) / 17) < max(chaseSize(), 1.15)
-    const [tx, ty, r] = this.ball.screen(width, height)
-    const toy = Math.hypot(x - tx, height - y - ty - r * cos(chaseView)) <= max(18, r * 1.2)
-    stage.classList.toggle('feeding', (dish || toy) && !drag)
-    if (down) drag = { id: event.pointerId, kind: toy ? 'ball' : dish ? 'food' : over ? 'pet' : 'light' }
-    if (drag && drag.id !== event.pointerId) return
-    stage.classList.toggle('petting', over && !dish && !toy && (!drag || drag.kind === 'pet'))
-    if (drag?.kind === 'ball' || (!drag && toy)) {
+    const hit = this.hitAt(x, y)
+    const kind = drag?.kind ?? hit
+    if (down) drag = { id: event.pointerId, kind }
+    if (drag && kind === 'pet') drag.contact = [x, y]
+    if (event.pointerType !== 'touch') {
+      this.pointer = [x, y]
+      this.updateCursor(kind)
+    }
+    if (kind === 'ball') {
       if (down) this.offerBall()
       else if (drag) {
+        const [tx, ty, r] = this.ball.screen(width, height)
         // 指针到球心的地面距离控制出手力度。限速后松手，球保持最后的速度。
         const vx = 12 * (x - tx) / width, vy = 10 * (height - y - ty - r * cos(chaseView)) / height / sin(chaseView)
         this.ball.push(6 * vx - this.ball.vx, 6 * vy - this.ball.vy)
@@ -100,16 +131,19 @@ class Companion {
       }
       return
     }
-    if (drag?.kind === 'food' || (!drag && dish)) {
+    if (kind === 'food') {
       if (down) this.feed()
       return
     }
+    const { cx, cy, size } = this.head
+    const dx = (x - cx) / size, dy = (y - cy) / size
     if (drag?.kind === 'light') {
-      const up = height - y - floorY()
-      const high = x >= width * deck.left && x <= width * deck.right && Math.abs(up / height - deck.top) <= .08
-      this.light((x - width / 2) / (width * .34), up / spotRange(), high)
-    } else if (over && (playing || down)) {
-      this.pet(dx / 21)
+      const u = x / width, v = 1 - y / height
+      const high = u >= deck.left && u <= yardBounds.bench[2] / 12 && Math.abs(v - deck.floor - deck.top) <= .08
+      this.light(u, v, high)
+    } else if (kind === 'pet' && hit === 'pet' && (playing || down)) {
+      const center = this.belly && Math.abs(dx) > 26 ? this.belly[0] : cx
+      this.pet((x - center) / (21 * size))
     } else if (!drag) {
       mouse = [clamp(dx / 55, -1, 1), clamp(-dy / 62, -1, 1)]
     }
@@ -124,16 +158,21 @@ class Companion {
 
   pet(side) {
     if (this.jump) return
-    if (this.state !== 'pet') {
+    if (this.state !== 'pet' && this.state !== 'sleep' && this.state !== 'belly') {
       this.standing = animator.pose.seated[0] < .45
       this.enter('pet')
     }
+    if (this.clock - this.pat > .68) this.rubStart = this.clock
     this.side = clamp(side, -1, 1)
     this.pat = this.clock
     this.effort = 0
     this.hit = false
     this.lash = 0
     pace = 0
+  }
+
+  get petting() {
+    return this.clock - this.pat < 1.55
   }
 
   get chasingLight() {
@@ -186,36 +225,40 @@ class Companion {
     }
   }
 
-  // 目标记录在院子里的位置。屏幕变化或到达另一层后，重新求一次出爪方向。
+  // 和落叶一样，以画面左下角为原点记录光点。窗口改变或换层后重新求站位。
   placeTarget() {
     const { x, y, high, leaf } = this.target
-    if (this.target.ball) return this.lineUpBall()
-    if (leaf) return setSpot((leaf.x - .5) / .34, (leaf.y - deck.floor) * height / spotRange())
+    if (this.target.ball) return this.lineUp(...this.ball.screen(width, height))
+    if (leaf) return this.lineUp(leaf.x * width, leaf.y * height)
     if (!high) {
-      // 右侧的地板在木台前面，不能把光点投到台板下方。
-      const [px, py, pz] = tapPoint(paw)
-      const room = (py * cos(chaseView) - (Math.hypot(px, pz) + 24) * sin(chaseView)) * chaseSize()
-      const limit = 1 + (room / spotRange() - 1) * ease(x, -.14, .22)
-      setSpot(x, min(y, limit))
-      return
+      const u = clamp(x, .035, .965)
+      // 门前的空地比花盆前更深。沿木台左侧逐渐收回到台脚外。
+      const back = .474 + .066 * ease(u, .13, .26)
+      const far = back + (deck.floor - .018 - back) * ease(u, deck.left - .057, deck.left)
+      let near = .045
+      for (const [left, , right, top] of this.ball.controls) {
+        if (u * 12 >= left && u * 12 <= right) near = top * sin(yardPitch) / 10 + .015
+      }
+      return this.lineUp(u * width, clamp(y, near, far) * height)
     }
     const size = chaseSize()
     const middle = (deck.left + deck.right) / 2 - .5
-    const sx = width * (clamp(.5 + x * .34, deck.left + .035, deck.right - .035) - .5)
+    const sx = width * (clamp(x, deck.left + .016, deck.right - .016) - .5)
     // 用前爪的可达半径求站位，让爪子能拍到台沿，四肢仍有支撑。
     const dx = clamp(.65 * (sx - width * middle) / size, -61, 61)
     if (Math.abs(dx) > 5) paw = dx > 0 ? -1 : 1
     const [px, py, pz] = tapPoint(paw)
     const dz = Math.sqrt(px * px + pz * pz - dx * dx)
     const dy = (py * cos(chaseView) - dz * sin(chaseView)) * size
-    const back = clamp(y * spotRange() - deck.top * height - dy, -2 * size, 9 * size)
+    const front = (deck.top - deck.depth + .012) * height
+    const back = clamp(max(front, (y - deck.floor) * height) - deck.top * height - dy, -2 * size, 12 * size)
     landing = [sx - dx * size, deck.top * height + back]
     spot = [sx, landing[1] + dy]
     showSpot()
   }
 
   resize() {
-    this.ball.resolve()
+    this.ball.fitControls()
     if (this.jump) this.jumpFrame(0)
     if (this.state === 'eat') position = mealPlace()
     if (this.state === 'play') {
@@ -504,20 +547,27 @@ class Companion {
     }
   }
 
-  // 第一掌拨飞叶子后先把手收回来，再往它的新落点迈步。
-  // 站在球的近侧，留一段球半径。靠边时从侧面出爪，避免为了凑距离退到画面外。
-  lineUpBall() {
+  // 光点、落叶和球共用地面落脚选择。目标可以贴边，身体从有支撑的一侧靠近。
+  lineUp(x, y, radius = 0) {
     const s = chaseSize(), depth = sin(chaseView)
-    const [x, y, radius] = this.ball.screen(width, height)
     const tip = tapPoint(paw)
     const previous = this.previousSpot && Math.atan2(spot[0] - landing[0],
       (landing[1] - spot[1] + tip[1] * s * cos(chaseView)) / depth)
-    spot = [x - width / 2, y - floorY() + tip[1] * s * cos(chaseView)]
+    // 球心有高度，叶片和光斑则要让爪垫投影压在目标上。
+    const pad = tip[1] * s * cos(chaseView)
+    spot = [x - width / 2, y - floorY() + (radius ? pad : 0)]
+    if (!radius) showSpot()
     const [dx, dz] = groundOffset()
-    if (Math.abs(dx) > 24 && gait !== 'tap') paw = dx > 0 ? -1 : 1
-    const bearing = Math.atan2(dx, dz)
+    if (radius ? Math.abs(dx) > 24 && gait !== 'tap' : Math.abs(dx) > 12) paw = dx > 0 ? -1 : 1
+    let bearing = Math.atan2(dx, dz)
+    if (!radius) {
+      y -= pad
+      bearing = !this.high && Math.hypot(dx, dz) < 28
+        ? angle + Math.atan2(paw * Math.abs(tip[0]), tip[2])
+        : -paw * min(1.94, Math.atan2(Math.abs(dx), dz))
+    }
     const [bx, by] = bowlCenter()
-    const arm = Math.hypot(tip[0], tip[2]) + radius / s - 1
+    const arm = Math.hypot(tip[0], tip[2]) + (radius ? radius / s - 1 : 0)
     let best = Infinity
     for (let i = 0; i < 16; i++) {
       const a = bearing + i * TAU / 16
@@ -686,8 +736,15 @@ class Companion {
         if (t > 1.4) this.enter(!this.high && this.laps % 2 === 0 ? 'belly' : 'wash')
         return 'stand'
       case 'belly':
-        goalAngle = angles.belly
-        if (this.turn || Math.abs(wrap(angle - goalAngle)) >= .1) return 'stand'
+        goalAngle = this.rollTo
+        if (this.rollFrom != null) {
+          angle = this.rollFrom + wrap(goalAngle - this.rollFrom) * ease(t, .04, .96)
+        } else if (this.turn || Math.abs(wrap(angle - goalAngle)) >= .1) return 'stand'
+        // 保持仰卧，放手后再从收腿阶段自然翻回来。
+        if (this.petting && t > 5.5) {
+          this.age = max(5.5, t - 2 * dt)
+          return 'belly'
+        }
         if (t > 7.4) this.enter('wash')
         return 'belly'
       case 'wash':
@@ -700,7 +757,7 @@ class Companion {
         if (t > 1.42) this.enter('sleep')
         return t < .58 ? 'stand' : 'sit'
       case 'sleep':
-        if (t > 29 + 6 * sin(this.laps)) {
+        if (!this.petting && t > 29 + 6 * sin(this.laps)) {
           this.laps++
           this.enter('wake')
         }
@@ -709,7 +766,9 @@ class Companion {
         if (t > 5.6) this.enter(this.laps % 2 ? 'toBowl' : 'wander')
         return t < .65 ? 'sit' : t < 1.31 ? 'stand' : 'stretch'
       case 'pet':
-        if (this.clock - this.pat > 2.25) this.enter('wait')
+        if (!this.high && this.pat - this.rubStart >= 1.2) {
+          this.enter('belly')
+        } else if (this.clock - this.pat > 2.25) this.enter('wait')
         return this.standing ? 'stand' : 'sit'
       case 'proud':
         goalAngle = clamp(angle, -.61, .61)
@@ -720,6 +779,8 @@ class Companion {
 
   step(dt) {
     this.clock += dt
+    // 手指长按不会产生连续的移动事件。只要还在猫身上，就按仿真时间延长抚摸。
+    if (drag?.contact && this.petting && this.hitAt(...drag.contact) === 'pet') this.pat = this.clock
     if (this.breeze) {
       this.ball.step(dt)
       this.breeze.step(this.clock)
@@ -738,10 +799,42 @@ class Companion {
       return
     }
     this.cadence = gait === 'walk' ? max(.36, pace / walkStep) : null
-    animator.step(dt, gait, mouse, 0, +$('damping').value, null, this)
+    animator.step(dt, gait, mouse, 0, +$('damping').value, null, this, gait === 'belly' ? this.age : undefined)
     if (Math.abs(this.bend) + Math.abs(this.trail) > .001) {
       this.steer(0, 0, 0, dt)
       this.pivot(animator.pose)
+    }
+  }
+
+  // 卧姿保留原来的承重点。脸颊先迎向手，耳朵和尾尖稍晚跟上。
+  rub(p) {
+    const t = this.clock - this.rubStart
+    const sleeping = this.state === 'sleep'
+    const press = ease(t, 0, .19) * (1 - ease(this.clock - this.pat, .76, 1.53))
+    const rock = sin(t * (sleeping ? 4.4 : 6.3))
+    const lean = press * (.76 + .24 * rock)
+    p.head = add(p.head, yaw([3.4 * this.side * lean, (sleeping ? 4.2 : 2.5) * lean, 0], -angle))
+    p.angles[1] -= (sleeping ? .19 : .13) * lean
+    p.angles[2] += (.17 * this.side + .105 * rock) * press
+    p.ears[0] += .52 * lean
+    p.ears[1] += .42 * lean + .34 * hold(t, .22, .32, .4, .59)
+    const flick = press * (.5 + .5 * sin(5.4 * t - 1.35))
+    p.tail[4][1] += 1.5 * flick
+    p.tail[5] = add(p.tail[5], [-3 * flick, 5 * flick, 3 * flick])
+    if (sleeping) return
+
+    // 肚皮朝上时交替收腕、轻蹬后脚，幅度跟随翻身程度。
+    p.squint[0] = max(p.squint[0], ease(t, 0, .09) * (1 - ease(this.clock - this.pat, .97, 1.13)))
+    const curl = press * ease(Math.abs(p.recline[2]), .8, 1.9)
+    p.recline[1] -= .17 * rock * curl
+    p.recline[2] += .12 * sin(6.3 * t - .55) * curl
+    for (const side of [-1, 1]) {
+      const fore = side < 0 ? p.foreL : p.foreR
+      const hind = side < 0 ? p.hindL : p.hindR
+      const squeeze = curl * (.65 + .35 * sin(6.3 * t - side * .8))
+      fore[1] = add(fore[1], scaleBy([-side * 5, -3, -4], squeeze))
+      fore[2][2] -= 3 * squeeze
+      hind[1][2] -= 7 * curl * max(0, side * rock)
     }
   }
 
@@ -753,6 +846,8 @@ class Companion {
       p.dish[0] = 0
       // 休息时只自然眨眼，长时间压住上睑由生气表情单独控制。
       if (moods[gait]) p.squint[0] = 0
+      if (gait === 'belly' && this.rollTo < 0) mirrorBelly(p)
+      if (this.state === 'belly' && this.petting && this.age < .85) p.squint[0] = 1
     }
     if (this.turn && gait === 'stand') {
       // 转向途中就压低脖子看光点，落地后不用先恢复直立再低头。
@@ -816,6 +911,8 @@ class Companion {
         leg[1][1] += 5 * swipe
         leg[1][0] += paw * (4 - (8 + 3.5 * sin(this.clock * 3)) * swipe)
       }
+    } else if (this.petting && (gait === 'sleep' || gait === 'belly')) {
+      this.rub(p)
     } else if (this.state === 'pet') {
       const happy = 1 - ease(this.clock - this.pat, 1.04, 1.86)
       const nuzzle = happy * sin(this.age * 6)
@@ -857,13 +954,15 @@ class Companion {
   }
 
   get mood() {
-    return this.state === 'pet' || this.state === 'proud' || this.hit ? 'happy'
+    return this.petting || this.state === 'pet' || this.state === 'proud' || this.hit ? 'happy'
       : this.state !== 'play' ? 'calm'
         : this.effort > angryAfter ? 'angry' : this.effort > 1.6 ? 'impatient' : 'auto'
   }
 
   get label() {
     if (this.jump) return this.high ? '跳回地面' : '跳上高台'
+    if (this.petting && this.state === 'sleep') return '梦里蹭蹭'
+    if (this.petting && this.belly && this.state === 'belly') return '揉揉肚皮'
     if (this.state === 'play') {
       if (this.hit) return '拍到了！'
       if (this.chasingBall) return gait === 'tap' ? '准备拨球' : '追球中'

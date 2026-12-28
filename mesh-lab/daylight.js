@@ -4,8 +4,12 @@ const sunSpace = `
 uniform vec2 slope;
 const vec2 pitch=vec2(${Math.sin(yardPitch).toFixed(7)},${Math.cos(yardPitch).toFixed(7)});
 vec3 inYard(vec2 uv,float z){ return vec3(uv.x*12., (10.*uv.y-z*pitch.y)/pitch.x,z); }
+// 从树梢上方到地面以下留出余量。阴影偏移量用小院单位表示。
+const float sunTop=13.;
+const vec2 worldToUV=1./vec2(20.,25.);
+const float depthPerUnit=1./(sunTop+1.);
 vec3 atSun(vec3 p) {
-  return vec3((p.xy+p.z*slope+vec2(4.,2.))/vec2(20.,25.), (9.-p.z)/10.);
+  return vec3((p.xy+p.z*slope+vec2(4.,2.))*worldToUV, (sunTop-p.z)*depthPerUnit);
 }
 `
 const yardLights =
@@ -13,24 +17,43 @@ const yardLights =
   `
 uniform highp sampler2DShadow shadeMap;
 uniform vec3 sky, key, laser;
+uniform float dusk;
 // xy 为屏幕坐标，z 为落点所在平面的投影高度。反算到小院中，避免照亮同一视线上的远处物体。
 vec3 beamDelta(vec3 p){
   return p-inYard(laser.xy,laser.z*10./pitch.y);
 }
-uniform float dusk;
+// 直射光下只剩近处的红光，背阴处才看得见较远的漫反射。
+vec3 laserBounce(vec3 d,float sun){
+  float shade=1.-smoothstep(.05,.49,key.r*sun);
+  float r2=dot(d,d);
+  float spill=.53*exp(-39.*r2)+(.035+.105*shade+.13*dusk)*exp(-6.8*r2);
+  return vec3(1.,.092,.047)*spill;
+}
 const vec3 lamp=vec3(${porchLamp.join(',')});
-const vec3 glass=vec3(6.69,14.05,2.51);
-float shade(vec3 pos,float width){
+const vec3 glass=vec3(${windowLight.join(',')});
+uniform highp sampler2D sunDistance;
+float shade(vec3 pos,float bias){
   vec3 q=atSun(pos);
-  q.z-=.0028;
-  vec2 s=width/vec2(textureSize(shadeMap,0));
-  float total=texture(shadeMap,q)*2.;
-  for(int j=0;j<8;j++){
-    float a=float(j)*2.39996;
-    vec2 d=vec2(cos(a),sin(a))*sqrt((float(j)+.5)*.125);
-    total+=texture(shadeMap,q+vec3(s*d,0.));
+  q.z-=bias*depthPerUnit;
+  vec2 pixel=1./vec2(textureSize(shadeMap,0));
+  // 正交日光下以遮挡高度估计半影宽度。搜索和过滤都复用院子的深度图。
+  float gap=0.,hits=0.;
+  for(int i=0;i<5;i++){
+    float k=float(i);
+    vec2 d=vec2(cos(k*2.39996),sin(k*2.39996))*sqrt(k/4.);
+    float h=(q.z-texture(sunDistance,q.xy+.124*d*worldToUV).r)/depthPerUnit;
+    if(h>.08){gap+=h;hits+=1.;}
   }
-  return total*.1;
+  float h=gap/max(hits,1.) * smoothstep(0.,3.,hits);
+  vec2 radius=max(pixel*1.22,worldToUV*min(.099,.019+h*.0091)*sqrt(1.+slope*slope*.44));
+  float sum=texture(shadeMap,q)*2.;
+  if(hits==0.) return (sum + texture(shadeMap,q+vec3(pixel,0.)) + texture(shadeMap,q-vec3(pixel,0.)))*.25;
+  for(int j=0;j<14;j++){
+    float a=float(j)*2.39996;
+    vec2 d=vec2(cos(a),sin(a))*sqrt((float(j)+.5)/14.);
+    sum+=texture(shadeMap,q+vec3(d*radius,0.));
+  }
+  return smoothstep(.04,.96,sum/16.);
 }
 float localGlow(vec3 p){
   vec3 a=(p-lamp)*vec3(.58,.44,.52);
@@ -106,7 +129,6 @@ void main(){
   vec2 uv=gl_FragCoord.xy/size;
   vec3 base=pigment.rgb;
   float k=dot(n,normalize(vec3(-slope,1.)));
-  float ground=step(.91,n.z);
   float facing=mix(.13,.84,smoothstep(-.07,.29,k));
   if(pigment.a==1.){
     // 同一丛植物从暗根过渡到浅叶尖，统一相邻叶片的受光方向。
@@ -128,9 +150,12 @@ void main(){
     base=mix(base,base*vec3(.71,.55,.34),1.-smoothstep(.002,.014,abs(shape.y)));
     facing=.39+.61*abs(k);
   }
-  float visibility=shade(p+n*.021,mix(1.35,3.9,ground));
+  // 贴地叶片低于普通偏移量。石板只沿光线微移，翻转的薄叶始终朝受光面偏移。
+  bool paving=n.z>.99 && abs(p.z)<.001;
+  vec3 offset=n*(pigment.a==6. && k<0. ? -.021 : .021);
+  float visibility=paving ? shade(p,.005) : shade(p+offset,.028);
   vec3 q=atSun(p);
-  float cat=texture(movingShade,q+vec3(0.,0.,-.001));
+  float cat=texture(movingShade,q+vec3(0.,0.,-.01*depthPerUnit));
   float shadow=visibility*cat;
   vec3 rgb=base*courtyardLight(p,facing*shadow);
   // 日照落在小院时，石板上的暖反光提亮背光的盆沿和木头侧面。
@@ -173,13 +198,13 @@ void main(){
   rgb*=1.-vec3(.12,.09,.04)*smoothstep(.5,1.92,dot(edge,edge))*day;
   if(laser.x>0.){
     vec3 delta=beamDelta(p);
-    float spill=exp(-23.*dot(delta,delta));
-    rgb+=(.52+.34*dusk)*vec3(1.,.058,.013)*spill*(.55+.55*base.r);
-    // 白热的中心很小，亮斑沿地面压扁。深度不连续处只留下近距离反光。
-    float radius=length((uv-laser.xy)*vec2(12.,13.5));
-    float hit=1.-smoothstep(.07,.22,abs(delta.z));
-    rgb=mix(rgb,vec3(1.,.116,.052),hit*(1.-smoothstep(.039,.074,radius)));
-    rgb=mix(rgb,vec3(1.,.973,.83),hit*(1.-smoothstep(.014,.034,radius)));
+    // 沿视线补偿门垫和落叶的厚度，光斑仍落在笔尖下方。高差大的物体只接反光。
+    vec2 plane=delta.xy+vec2(0.,delta.z*pitch.y/pitch.x);
+    float hit=1.-smoothstep(.08,.19,abs(delta.z));
+    float r=length(plane);
+    rgb+=laserBounce(mix(delta,vec3(plane,0.),hit),shadow)*(.42+.58*base.r);
+    rgb=mix(rgb,vec3(1.,.082,.062),hit*(1.-smoothstep(.054,.131,r)));
+    rgb=mix(rgb,vec3(1.,.95,.76),hit*(1.-smoothstep(.017,.052,r)));
   }
   frag=vec4(rgb,253./255.);
 }`
@@ -209,10 +234,14 @@ function makeYard(gl, program, buffer, catVertex) {
     return { vao, visible, root, transforms, count: indices.length, n: instances.length / 16 }
   }
   const batches = gardenMeshes.map(batch)
-  // 飘落的叶片和石板上的落叶共用 Blender 导出的叶形，实例变换单独更新。
-  const [, points, indices] = gardenMeshes.find(([, , , instances]) => instances[15] === 6)
-  const fallen = batch([true, points, indices, [], 0])
-  batches.push(fallen)
+  // 飘落和静止的叶片共用各自的网格，只更新空中叶片的实例变换。
+  const drifting = []
+  for (const [, points, indices, , , species] of gardenMeshes) {
+    if (!species) continue
+    const mesh = batch([true, points, indices, [], 0])
+    drifting.push({ species, mesh })
+    batches.push(mesh)
+  }
   gl.bindVertexArray(null)
   function drawBatches(pass, breeze) {
     gl.uniform2f(pass.breeze, breeze.time, breeze.age)
@@ -234,6 +263,15 @@ function makeYard(gl, program, buffer, catVertex) {
     for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, p, gl.LINEAR)
     for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, p, gl.CLAMP_TO_EDGE)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE)
+    if (unit === 2) {
+      // 同一张深度图，2 号单元做硬件深度比较，4 号单元读取原始高度。
+      const nearest = gl.createSampler()
+      for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.samplerParameteri(nearest, p, gl.NEAREST)
+      for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.samplerParameteri(nearest, p, gl.CLAMP_TO_EDGE)
+      gl.activeTexture(gl.TEXTURE4)
+      gl.bindTexture(gl.TEXTURE_2D, texture)
+      gl.bindSampler(4, nearest)
+    }
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, texture, 0)
     gl.drawBuffers([gl.NONE])
     gl.readBuffer(gl.NONE)
@@ -253,15 +291,17 @@ function makeYard(gl, program, buffer, catVertex) {
     gl.uniform3fv(pass.key, light.key)
     gl.uniform1f(pass.dusk, light.dusk)
     gl.uniform1i(pass.shadeMap, 2)
+    gl.uniform1i(pass.sunDistance, 4)
   }
   return {
     lighting,
     render(life, frame, cam, bowl, toy, base, laser, w, h, fbo, idx, triangles) {
       const { light, eaten, breeze } = life
-      const leaves = breeze.leaves.filter(leaf => leaf.t >= 0)
-      fallen.n = leaves.length
-      if (fallen.n) {
-        gl.bindBuffer(gl.ARRAY_BUFFER, fallen.transforms)
+      for (const { species, mesh } of drifting) {
+        const leaves = breeze.leaves.filter(leaf => leaf.t >= 0 && leaf.species === species)
+        mesh.n = leaves.length
+        if (!mesh.n) continue
+        gl.bindBuffer(gl.ARRAY_BUFFER, mesh.transforms)
         gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(leaves.flatMap(leaf => leaf.instance())), gl.DYNAMIC_DRAW)
       }
       if (previousHour !== light.hour || previousTime !== breeze.time) {
