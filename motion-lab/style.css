@@ -253,11 +253,12 @@ dialog.comparison { width: min(94vw, 94dvh, 960px); padding: clamp(16px,2.4vw,28
 }
 
 #stage.ledge, #stage.ledge:active { cursor: pointer }
-#actions.expanded { grid-template-columns: repeat(14,minmax(0,1fr)); gap: 6px }
-#actions.expanded button { font-size: 13px; padding: 9px 0; border-radius: 12px }
+#actions.expanded { grid-template-columns: repeat(10,minmax(0,1fr)); gap: 6px }
+#actions.expanded button { font-size: 13px; padding: 6px 0; gap: 2px; border-radius: 12px }
 #actions.expanded button[aria-pressed="true"]::before { width: 4px; height: 4px; top: 5px; right: 6px }
-@media (max-width: 1060px) {
-  #actions.expanded { grid-template-columns: repeat(7,minmax(0,1fr)) }
+#actions.expanded canvas { width: min(100%, 66px) }
+@media (max-width: 1120px) {
+  #actions.expanded { grid-template-columns: repeat(5,minmax(0,1fr)) }
   #actions.expanded button { padding: 5px 0; gap: 1px; font-size: 12px }
   #actions.expanded canvas { width: min(100%, 60px) }
 }
@@ -272,8 +273,7 @@ dialog.comparison { width: min(94vw, 94dvh, 960px); padding: clamp(16px,2.4vw,28
 #stage.life { cursor: crosshair }
 #stage.life:active { cursor: crosshair }
 #stage:is(.life,.ledge)::before { display: none }
-#room { position: absolute; inset: 0; width: 100%; height: 100% }
-#stage:not(.life) #heart { display: none }
+#stage:not(.life,.touch) #heart { display: none }
 #heart { height: auto; position: absolute; width: clamp(19px, 4%, 32px); opacity: 0; fill: #e96852; stroke: #fff4dc; stroke-width: 1.65; pointer-events: none }
 :is(.life,.ledge) #status { background: #fffaf0e6; padding: 0 12px; border-radius: 24px; margin: 0; color: #674b35 }
 :is(.life,.ledge) .top { top: clamp(12px, 1.8vh, 16px) }

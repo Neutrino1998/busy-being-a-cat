@@ -12,8 +12,8 @@ function buildRig(p, angle, time, thickness = 1, blend = 1, elevation = .038) {
     return [a, b]
   })
   if (p.dish[0] > .1) {
-    bounds[0] = min(bounds[0], 61 * sin(angle) - 21)
-    bounds[2] = max(bounds[2], 61 * sin(angle) + 21)
+    bounds[0] = min(bounds[0], mealDistance * sin(angle) - 26)
+    bounds[2] = max(bounds[2], mealDistance * sin(angle) + 26)
   }
   const blink = hold(time % 8, 1.29, 1.348, 1.397, 1.497) + hold(time % 8, 5.76, 5.831, 5.90, 6.02)
   // 追逐、腾空时保持注视。趴睡、落地和吃饭各自控制眼睑。
@@ -42,7 +42,7 @@ uniform vec3 camera;
 uniform vec2 size, props;
 uniform vec3 bowl, toy;
 uniform float flutter, contact;
-uniform bool castShadow, projectSun;
+uniform bool projectSun;
 uniform float baseHeight;
 ${sunSpace}
 out vec3 N, local, influence;
@@ -58,12 +58,10 @@ void main(){
     m+=skin[int(ids[i])]*weights[i];
     influence+=tint(ids[i])*weights[i];
   }
-  // 球和木碗共享庭院俯角和猫的深度缓冲，不随骨骼平移或转身。
-  if(surface.x>=15.){
-    if(bowl.x<=0.||castShadow){gl_Position=vec4(2.,2.,2.,1.);return;}
+  // 小院中的道具落在画面里的固定位置。展示时同一只木碗跟着角色旋转。
+  if(surface.x==16.&&bowl.z>=surface.y){gl_Position=vec4(2.,2.,2.,1.);return;}
+  if(surface.x>=15.&&bowl.x>0.){
     mat2 tilt=mat2(view[1].yz,-view[1].z,view[1].y);
-    // 同一颗猫粮的顶点共用一个进食阈值，吃完直接移走整颗。
-    if(surface.x==16.&&bowl.z>=surface.y){gl_Position=vec4(2.,2.,2.,1.);return;}
     bool ball=surface.x==17.;
     vec2 anchor=ball?toy.xy:bowl.xy;
     vec3 prop=ball?(position+vec3(0.,1.,0.))*toy.z/camera.z:position;
@@ -88,18 +86,16 @@ void main(){
     v.yz+=drop*vec2(1.-cos(a),sin(a));
     n.yz=mat2(cos(a),-sin(a),sin(a),cos(a))*n.yz;
   }
-  if(surface.x>10.){
-    if(surface.x<14.){
-      m=mat4(1.);
-      v.y-=18.*(1.-props.x);
-    }else{
-      v.y-=props.y*4.;
-      v.z+=props.y*3.;
-    }
-    if((surface.x<14.?props.x:props.y)<.03){
-      gl_Position=vec4(2.,2.,2.,1.);
-      return;
-    }
+  if(surface.x>=15.){
+    if(surface.x==17.||props.x<.03){gl_Position=vec4(2.,2.,2.,1.);return;}
+    m=mat4(1.);
+    if(surface.x==16.)v.y-=bowl.z*3.;
+    v*=smoothstep(.03,.95,props.x);
+    v.z+=${mealDistance.toFixed(1)};
+  }else if(surface.x==14.){
+    if(props.y<.03){gl_Position=vec4(2.,2.,2.,1.);return;}
+    v.y-=props.y*4.;
+    v.z+=props.y*3.;
   }
   vec3 world=(m*vec4(v,1.)).xyz;
   // 卧下承重时只压平贴地的软组织，地面约束在模型空间生效，与观察角度无关。
@@ -107,11 +103,6 @@ void main(){
   float pressure=contact*(1.-smoothstep(.5,softness,world.y));
   world.y=mix(world.y,.22,pressure);
   vec3 p=view*world;
-  if(castShadow){
-    // 沿林隙的斜光，把同一帧的蒙皮顶点投到脚下的平面。
-    p.xy+=(vec2(.69,-.31)-view[1].xy)*world.y;
-    p.z=-198.;
-  }
   gl_Position=vec4((p.xy*camera.z+camera.xy)*2./size-1.,-p.z/200.,1.);
   gardenPosition=inYard((p.xy*camera.z+camera.xy)/size,baseHeight+world.y*camera.z*10./size.y);
   if(projectSun)gl_Position=vec4(atSun(gardenPosition)*2.-1.,1.);
@@ -129,9 +120,7 @@ uniform vec3 center,eyes;
 uniform vec3 seam;
 uniform vec2 expressionParams;
 uniform float shading;
-uniform bool castShadow, veranda, painted;
-uniform vec2 size;
-uniform float time;
+uniform bool painted;
 uniform int layer;
 out vec4 color;
 const vec3 ink=vec3(33,9,9)/255.;
@@ -190,17 +179,7 @@ vec3 expression(vec3 fur){
 
 in vec3 gardenPosition;
 ${yardLights}
-vec3 celLight(vec3 albedo, int id){
-  vec3 p=gardenPosition;
-  // 毛色与领巾压缩光照反差，碎叶影经过眼睛时仍能读出完整表情。
-  float light=shade(p,.028);
-  float lit=id<15 ? mix(.16,.86,light) : smoothstep(.03,.97,light);
-  float lampLight=localGlow(p);
-  vec3 exposure=courtyardLight(p,lit*.86)+lampLight*vec3(.78,.405,.155);
-  // Same swatch everywhere, including the underside, ears, legs and tail.
-  vec3 c=vec3(.172,.165,.162)*exposure+vec3(.031,.029,.032);
-  if(id==3||id==9)c=vec3(.782,.462,.234)*exposure;
-  if(id==14)c=albedo*exposure;
+vec3 bowlPigment(int id){
   if(id==15){
     vec3 wood=vec3(.739,.358,.188);
     float r=length(local.xz);
@@ -213,59 +192,47 @@ vec3 celLight(vec3 albedo, int id){
       float fish=min(length(q*vec2(.52,1.))-2.12,max(abs(q.x+5.1)-1.56,abs(q.y)+q.x*.6+1.92));
       wood=mix(wood,vec3(1.,.85,.563),fill(fish));
     }
-    c=wood*exposure;
+    return wood;
   }
-  if(id==16)c=mix(vec3(.41,.212,.132),vec3(.74,.433,.20),info.y)*exposure;
-  if(id==17)c=albedo*exposure*(.84+.16*smoothstep(-.16,-.08,local.y));
+  return mix(vec3(.41,.212,.132),vec3(.74,.433,.20),info.y);
+}
+vec3 celLight(vec3 albedo, int id){
+  vec3 p=gardenPosition;
+  // 毛色与领巾压缩光照反差，碎叶影经过眼睛时仍能读出完整表情。
+  float light=shade(p,.028);
+  float lit=id<15 ? mix(.16,.86,light) : smoothstep(.03,.97,light);
+  float lampLight=localGlow(p);
+  vec3 exposure=courtyardLight(p,lit*.86)+lampLight*vec3(.78,.405,.155);
+  // Same swatch everywhere, including the underside, ears, legs and tail.
+  vec3 c=vec3(.172,.165,.162)*exposure+vec3(.031,.029,.032);
+  if(id==3||id==9)c=vec3(.782,.462,.234)*exposure;
+  if(id>=14)c=albedo*exposure;
+  if(id==17)c*=.84+.16*smoothstep(-.16,-.08,local.y);
   c=mix(albedo,c,shading);
   if(laser.x>0.)c+=laserBounce(beamDelta(p),light)*(id<15 ? .69 : .88);
   return c;
 }
 void main(){
-  // 250 只标记影子，后处理时仍视作背景，不给影子描边。
-  if(castShadow){ color=vec4(0.,0.,0.,250./255.); return; }
   int id=int(info.x+.5);
   vec3 n=normalize(N);
   float light=dot(n,vec3(-.36,.77,.52));
   float band=smoothstep(.08,.14,light);
   vec3 base=id==3||id==9?vec3(173,120,82):vec3(46,42,39);
-  if(id==11)base=vec3(89,151,146);
-  if(id==12)base=vec3(255,225,167);
-  if(id==13)base=vec3(202,119,55);
+  if(id==15||id==16)base=bowlPigment(id)*255.;
   if(id==14)base=vec3(234,128,120);
   if(id==17){
     float stripe=abs(dot(normalize(local),seam));
     base=mix(vec3(225,86,37),vec3(255,224,169),fill(stripe-.18));
   }
   vec3 c=base/255.*(1.-shading*(1.-band)*.095);
-  if(painted){
-    if(id==15)base=vec3(172,102,58);
-    if(id==16)base=vec3(159,81,33);
-    c=celLight(base/255.,id);
-  }else if(veranda){
-    float sun=dot(n,vec3(-.72,.68,-.14));
-    float rim=smoothstep(.51,.94,sun)*(1.-smoothstep(.09,.52,n.z));
-    // 林隙投下的光带固定在廊上，猫走过时迎光面才会亮起来。
-    vec2 p=gl_FragCoord.xy/size;
-    float u=34.*p.x+47.*p.y+.7*sin(time*.74);
-    float flecks=sin(u+2.*sin(25.*p.x))+.62*sin(1.7*u+sin(time*.63)+8.*p.y);
-    float sunlight=smoothstep(-.45,.84,flecks);
-    float sky=smoothstep(.22,.46,sun);
-    // 固定在材质上的颗粒，转身时笔触跟着毛色走。
-    vec3 grain=fract(floor(local*1.6)*vec3(.1031,.1137,.13787));
-    grain+=dot(grain,grain.yzx+19.19);
-    float fleck=fract((grain.x+grain.y)*grain.z)-.5;
-    vec3 reflected=vec3(.12,.066,.018)*smoothstep(.45,.94,-n.y);
-    c+=shading*(vec3(.003,.016,.034)+sky*(vec3(.035,.044,.052)+sunlight*vec3(.101,.067,.029))+reflected*.51+fleck*.031);
-    c=mix(c,vec3(1.,.76,.39),shading*rim*(.5+.33*sunlight+.31*fleck));
-  }
+  if(painted)c=celLight(base/255.,id);
   if(id==2){
     c=expression(c);
     if(painted)c*=mix(vec3(1.),vec3(.80,.80,.862),dusk*smoothstep(.5,.85,c.r));
   }
   // 251 表示场景道具，保留深度遮挡，外缘与木台一样不勾黑线。
-  if(id>=15&&layer==3){color=vec4(c,251./255.);return;}
-  if(id>10)id=id==11?3:9;
+  if(painted&&id>=15){color=vec4(c,251./255.);return;}
+  if(id>10)id=9;
   if(layer==1)c=vec3(.88,.82,.70);
   if(layer==2)c=influence*(.82+.18*band);
   if(layer==4)c=vec3(.31,.20,.13);
@@ -284,26 +251,10 @@ const outlineFS = `#version 300 es
 precision highp float;
 uniform highp sampler2D paint, depth;
 uniform float radius, seated, contactWidth;
-uniform float shadowOpacity;
 uniform bool painted;
-uniform vec2 edge;
-uniform vec3 origin;
 uniform int samples;
 out vec4 outColor;
 const vec3 ink=vec3(33,9,9)/255.;
-// 累加轮廓周围的空白方向，避免沿着扫描顺序给线条上色。
-vec4 sunEdge(ivec2 pos){
-  vec2 normal=vec2(0.);
-  for(int j=0;j<8;j++){
-    float t=float(j)*.78539816;
-    vec2 d=vec2(cos(t),sin(t));
-    ivec2 q=pos+ivec2(round(d*max(2.,radius*2.2)));
-    if(int(texelFetch(paint,q,0).a*255.+.5)%10==0)normal+=d;
-  }
-  float sun=smoothstep(.45,2.28,dot(normal,vec2(-.72,.68)));
-  if(painted)return vec4(.14,.12,.13,1.);
-  return vec4(mix(vec3(.105,.080,.090),vec3(.56,.36,.19),sun),1.);
-}
 vec4 sampleAt(ivec2 pos){
   vec4 pixel=texelFetch(paint,pos,0);
   int code=int(pixel.a*255.+.5);
@@ -336,7 +287,7 @@ vec4 sampleAt(ivec2 pos){
     int other=adjacent==253?0:adjacent%10;
     if(id==other||(id==0&&adjacent==251))continue;
     float gap=abs(texelFetch(depth,q,0).r-z)*400.;
-    if(id==0||other==0)return shadowOpacity<0.?vec4(ink,1.):sunEdge(pos);
+    if(id==0||other==0)return painted?vec4(.14,.12,.13,1.):vec4(ink,1.);
     if(id==2||other==2||id==3||other==3||id==9||other==9)return line;
     // 尾根同时穿过髋部和大腿，保留两侧轮廓，不给根部画封口线。
     if(id==8||other==8){
@@ -357,21 +308,6 @@ void main(){
   outColor=sampleAt(p);
   if(samples==2)
     outColor=(outColor+sampleAt(p+ivec2(1,0))+sampleAt(p+ivec2(0,1))+sampleAt(p+ivec2(1,1)))*.25;
-  if(shadowOpacity<=0.||outColor.a>=1.)return;
-  vec2 delta=(gl_FragCoord.xy-origin.xy)/origin.z;
-  if(abs(delta.x-30.)>142.||abs(delta.y+19.)>79.||any(lessThan(gl_FragCoord.xy,edge)))return;
-  // 木台前沿裁掉悬空部分。只在投影附近取样，离脚掌越远半影越宽。
-  float penumbra=origin.z*float(samples)*mix(1.7,5.2,smoothstep(24.,88.,length(delta)));
-  float coverage=0.;
-  for(int i=0;i<16;i++){
-    float a=float(i)*2.39996;
-    vec2 d=vec2(cos(a),sin(a))*sqrt((float(i)+.5)/16.);
-    ivec2 q=p+ivec2(round(d*penumbra));
-    if(int(texelFetch(paint,q,0).a*255.+.5)==250)coverage+=.0625;
-  }
-  vec2 falloff=smoothstep(edge,edge+origin.z*3.,gl_FragCoord.xy);
-  float amount=shadowOpacity*falloff.x*falloff.y;
-  outColor+=vec4(.12,.12,.19,1.)*(1.-outColor.a)*coverage*.48*amount;
 }`
 
 // 餐碗和舌头与猫共用深度缓冲，旋转到背面时由网格自然遮挡。
@@ -394,15 +330,8 @@ function withProps(body, index) {
       }
     })
   }
-  const bowl = [0, 0, 61]
-  lathe(11, bowl, [[0, .6], [12, .6], [16, 3], [19, 9], [19, 11], [15, 10], [10, 5], [0, 5]])
-  lathe(12, bowl, [[19, 9], [19.8, 10], [19.6, 11.7], [18, 12], [16, 11], [15, 9]])
-  for (let i = 0; i < 14; i++) {
-    const r = 3.25 * Math.sqrt(i), t = 2.4 * i
-    lathe(13, [r * cos(t), 10.9 - .15 * i, 61 + r * sin(t)], [[0, -3], [4, 0], [3, 2.3], [0, 3.4]], 9)
-  }
   lathe(14, add(CAT.bind[head][1], [0, -12, 21]), [[0, -5], [2.9, -4], [3.6, 0], [3.4, 4], [0, 5]], 20, .65)
-  // 小院的浅木碗有独立的圈足、弧形内壁和卷口。食物堆在碗底上方。
+  // 浅木碗有独立的圈足、弧形内壁和卷口。食物堆在碗底上方。
   lathe(15,[0,0,0],[[0,.5],[21,.5],[22,0],[25,0],[25.7,.6],[25.7,1.5],[25.3,2],[24.6,2],
     [24.6,2.55],[20.1,12.1],[20.1,13.15],[19.5,13.9],[17.2,13.9],[16.45,13.15],[16,10],
     [14.2,6.3],[13.1,5.4],[0,5.4]],64)
@@ -497,7 +426,7 @@ function makeRenderer(canvas) {
   gl.disable(gl.DITHER)
   gl.useProgram(post.id)
   gl.uniform1i(post.depth, 1)
-  return (frame, layer, camera, shading, stroke, sun, life) => {
+  return (frame, layer, camera, shading, stroke, scene) => {
     const { width, height } = canvas
     const samples = width * height < 850000 ? 2 : 1
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
@@ -505,17 +434,15 @@ function makeRenderer(canvas) {
     gl.viewport(0, 0, w, h)
     gl.enable(gl.DEPTH_TEST)
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
-    const painted = !!life && layer === 3
+    const painted = !!scene && layer === 3
     const cam = scaleBy(camera, samples)
-    const bowl = life ? scaleBy(life.bowl, samples) : [0, 0]
-    const toy = life ? life.ball.screen(w, h) : [0, 0, 0]
-    const base = painted
-      ? ((sun.high ? deck.top - deck.depth : 0) + (camera[1] - sun.ground) / height) * 10 / Math.cos(yardPitch)
-      : 0
-    const laser = life?.laser ?? [-1, -1, 0]
-    if (painted) yard.render(life, frame, cam, bowl, toy, base, laser, w, h, fbo, idx, triangles)
+    const bowl = scene ? scaleBy(scene.bowl, samples) : [0, 0]
+    const toy = scene ? scene.ball.screen(w, h) : [0, 0, 0]
+    const base = painted ? scene.altitude * 10 / Math.cos(yardPitch) : 0
+    const laser = scene?.laser ?? [-1, -1, 0]
+    if (painted) yard.render(scene, frame, cam, bowl, toy, base, laser, w, h, fbo, idx, triangles)
     gl.useProgram(mesh.id)
-    if (painted) yard.lighting(mesh, life.light)
+    if (painted) yard.lighting(mesh, scene.light)
     gl.uniformMatrix4fv(mesh.skin, false, frame.skin)
     gl.uniformMatrix3fv(mesh.view, false, frame.view.flat())
     gl.uniformMatrix3fv(mesh.face, false, frame.axes.flat())
@@ -529,20 +456,12 @@ function makeRenderer(canvas) {
     gl.uniform1i(mesh.layer, layer)
     gl.uniform1f(mesh.shading, shading)
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, triangles)
-    gl.uniform1i(mesh.veranda, !!sun)
     gl.uniform1i(mesh.painted, painted)
     gl.uniform1f(mesh.baseHeight, base)
-    gl.uniform3fv(mesh.bowl, [...bowl, life?.eaten ?? 0])
+    gl.uniform3fv(mesh.bowl, [...bowl, scene?.eaten ?? frame.eaten ?? 0])
     gl.uniform3fv(mesh.toy, toy)
-    if (life) gl.uniform3fv(mesh.seam, life.ball.seam)
+    if (scene) gl.uniform3fv(mesh.seam, scene.ball.seam)
     gl.uniform3fv(mesh.laser, laser)
-    if (!painted && sun?.opacity > 0) {
-      gl.uniform1i(mesh.castShadow, 1)
-      gl.uniform3f(mesh.camera, camera[0] * samples, sun.ground * samples, camera[2] * samples)
-      gl.drawElements(gl.TRIANGLES, idx.length, gl.UNSIGNED_SHORT, 0)
-      gl.uniform1i(mesh.castShadow, 0)
-    }
-    if (sun) gl.uniform1f(mesh.time, sun.time)
     gl.uniform3fv(mesh.camera, cam)
     if (layer === 1) {
       gl.enable(gl.POLYGON_OFFSET_FILL)
@@ -563,11 +482,6 @@ function makeRenderer(canvas) {
     gl.uniform1f(post.radius, layer === 3 ? stroke * camera[2] * samples * (painted ? .42 : .5) : 0)
     gl.uniform1f(post.seated, frame.seated)
     gl.uniform1f(post.contactWidth, camera[2] * samples * 4.6)
-    gl.uniform1f(post.shadowOpacity, painted ? 0 : sun?.opacity ?? -1)
-    if (sun) {
-      gl.uniform3f(post.origin, camera[0], sun.ground, camera[2])
-      gl.uniform2f(post.edge, sun.high ? width * deck.left : 0, sun.high ? height * (deck.floor + deck.top - deck.depth) : 0)
-    }
     gl.uniform1i(post.samples, samples)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
   }

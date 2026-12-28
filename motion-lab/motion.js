@@ -116,7 +116,9 @@ function controls(action, time, phase, look, turn, focus) {
   const beat = TAU * phase, breath = sin(time * 2.5)
   const idle = time % 7.6
   const glance = u => hold(u, .72, .94, 1.7, 2.14) - hold(u, 4.24, 4.56, 5.5, 5.86)
-  const curious = (action === 'sit' || action === 'stand') && !look[0] && !look[1]
+  // 网格版端坐有自己的侧耳和转头节奏。
+  const listening = action === 'sit' && moods.sit
+  const curious = ((action === 'sit' && !listening) || action === 'stand') && !look[0] && !look[1]
   const gaze = curious ? glance(idle) : look[0]
   const follow = curious ? glance(idle - .14) : look[0]
   const tilt = curious ? hold(idle, 1, 1.52, 2.08, 2.72) : 0
@@ -133,16 +135,14 @@ function controls(action, time, phase, look, turn, focus) {
     head: [1.8 * follow - 2 * lean, 78 + .84 * breath + 1.3 * raise - 2 * load, 4 + 1.6 * load],
     angles: [.085 * follow, -.075 - look[1] * .09, .105 * tilt + .075 * raise - .045 * follow],
     pupils: [gaze * 1.55, look[1] * 1.4 + .5 * tilt],
-    ears: [flick, .85 * hold(idle, 5.16, 5.25, 5.28, 5.49)],
+    ears: [flick, listening ? 0 : .85 * hold(idle, 5.16, 5.25, 5.28, 5.49)],
     cloth: [.55 * breath, 0],
     lift: [raise],
     bow: [bow],
-    tongue: [0], dish: [0], rest: [0], recline: [0, 0, 0],
+    tongue: [0], dish: [0, 0], rest: [0], recline: [0, 0, 0],
     expression: [0, 0],
     squint: [stretch ? hold(s, 1.98, 2.115, 2.72, 2.91) : 0],
-    tail: greeting
-      ? [[-12, 13, -19], [-29, 9, -11], [-43, 14, -5], [-50, 24, 1], [-50, 34, 4], [-43 + 2 * wave, 40 + 2 * lean, 6]]
-      : [[-3, 11, -18], [-22, 8, -23], [-33, 7.2, -12], [-34, 7.4, 11], [-22, 7 + .32 * tip, 29], [-3 + .7 * breath, 6.6 + tip, 31 - .22 * tip]],
+    tail: [[-3, 11, -18], [-22, 8, -23], [-33, 7.2, -12], [-35, 7.4, 8], [-27, 7 + .32 * tip, 23], [-13.5 + .7 * breath, 6.6 + tip, 32.4 - .12 * tip]],
   }
   if (upright) {
     const gather = .5 + .5 * cos(beat - 2.67)
@@ -413,7 +413,7 @@ class Animator {
     this.phase = cycle(this.phase + dt * (focus?.cadence ?? reaction?.cadence ?? (action === 'run' ? runHz : walkHz)))
     // 陪伴时可以停在某个姿势，过渡、弹簧和抚摸反应仍按仿真时间继续。
     const goal = controls(action, sampleTime ?? this.elapsed, this.phase, gaze, turn, focus)
-    if (!focus) moods[action]?.(goal, this, turn)
+    if (!focus) moods[action]?.(goal, this, turn, reaction)
     reaction?.pose(goal, focus)
     if (this.previous) {
       // 从正在显示的姿势换动作。追光时缩短过渡，留出拍爪的时间。

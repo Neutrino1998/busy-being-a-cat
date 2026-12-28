@@ -40,7 +40,7 @@
 
 - [银杏](https://plants.ces.ncsu.edu/plants/ginkgo-biloba/)和[鸡爪槭](https://landscapeplants.oregonstate.edu/plants/acer-palmatum)的植物资料用于确定树冠比例、扇形与掌形的叶缘，以及金黄和红橙两组秋色。小院放大了落叶，方便从固定机位观察黑猫追逐的目标。
 - [Fernando 的 Percentage-Closer Soft Shadows](https://developer.download.nvidia.com/shaderlibrary/docs/shadow_PCSS.pdf)介绍了如何先搜索遮挡物，再估计半影宽度并过滤阴影。小院采用正交日光投影，以高度差近似半影宽度，复用已有的院子深度图。
-- [登录页画作与提示词](../scenes/README.md)中的「长廊听雨」「林中小憩」提供了木廊的构图和光色参考。[木廊制作说明](README.md#跳高台的木廊)记录了 Blender 布局、ImageGen 绘景和投回固定机位的流程。
+- [登录页画作与提示词](../scenes/README.md)中的「长廊听雨」「林中小憩」提供了木廊的构图和光色参考。[木廊制作说明](README.md#木廊绘景习作)记录了 Blender 布局、ImageGen 绘景和投回固定机位的流程。
 - [Ghislain Girardot 的风格化树木](https://cremuss.artstation.com/projects/Vyz12R)用来观察叶簇的外轮廓和内部明暗。小院用[可重复摆放的花瓣、折叶和枝簇](make_yard.py)建立层次，镜头外的树冠同时决定地面的阴影轮廓。
 - [Runions、Lane 与 Prusinkiewicz 的树形建模论文](https://diglib.eg.org/items/b5d756ee-0ab3-436e-a5cb-617d50df78fb)讨论枝条如何争取生长空间。小院只借用了分枝分布的思路，沿弯曲的主干错开分叉高度，用不同冠幅、枝长和方向形成留白。这里没有运行论文中的空间殖民算法。
 - [Meadows 的植被制作](https://80.lv/articles/meadows-creating-stylized-nature-in-ue4)介绍用树冠体积控制叶片分布和法线。小院的太阳会移动，叶影需要从不同角度都能读出叶形，所以枝头实例化带弧度的三维叶簇。

@@ -47,8 +47,7 @@
     <section class="studio" aria-label="动作预览">
       <div id="stage" tabindex="0" aria-label="黑猫预览，左右拖动或按方向键旋转，上下拖动调整俯仰，空格暂停或播放">
         <div class="scene">
-          <img id="room" hidden src="veranda.webp" alt="">
-          <canvas id="scenery" hidden></canvas>
+          <div id="platform"></div>
           <div class="ground"></div>
           <div id="spot"></div>
           <canvas id="model"></canvas>
@@ -103,12 +102,18 @@
         <button data-action="stand"><canvas></canvas>站立</button>
         <button data-action="wave"><canvas></canvas>招手</button>
         <button data-action="stretch"><canvas></canvas>伸懒腰</button>
-        <button data-action="belly"><canvas></canvas>翻肚皮</button>
+        <button data-action="arch"><canvas></canvas>拱背伸展</button>
         <button data-action="walk"><canvas></canvas>走路</button>
         <button data-action="run"><canvas></canvas>奔跑</button>
         <button data-action="sleep"><canvas></canvas>睡觉</button>
-        <button data-action="groom"><canvas></canvas>舔毛</button>
+        <button data-action="groom"><canvas></canvas>洗脸</button>
+        <button data-action="scratch"><canvas></canvas>挠耳朵</button>
         <button data-action="eat"><canvas></canvas>吃饭</button>
+        <button data-action="belly"><canvas></canvas>翻肚皮</button>
+        <button data-action="pet"><canvas></canvas>摸摸头</button>
+        <button data-action="dream"><canvas></canvas>梦里蹭手</button>
+        <button data-action="rollover"><canvas></canvas>摸头翻身</button>
+        <button data-action="rub"><canvas></canvas>揉肚皮</button>
         <button data-action="chase"><canvas></canvas>追光</button>
         <button data-action="ball"><canvas></canvas>玩球</button>
         <button data-action="ledge"><canvas></canvas>跳高台</button>
@@ -203,13 +208,14 @@
     <p>选「追光」，用 0.25× 播放。等猫快拍到光点，点「移到身后」。眼睛和头先转，内侧后爪短暂撑地，肩胛带着前腿换步，脊柱弯成弧，髋和尾尖依次跟上。再试试把光点移到它肚子下面，看它怎么退步让出拍爪的空间。试着暂停并叠加骨骼，逐帧看肩和髋朝向的夹角先变大再缩小。接近目标后，前爪快拍两下，悬停片刻再按住，碰到光点时光圈才亮。</p>
     <h3>06　跳上去和跳下来有什么不同？</h3>
     <p>在「陪伴」里把光点从地板拖到右侧阳光下的木台上。把光点移到猫正前方的地板，再试试左侧远处。两次的起跳点、朝向和落点会跟着变。准备时可以改道，蹬地后它会先落稳再追。</p>
-    <p>选「跳高台」，按播放看自动往返。点右边的木台或左边的地面，也可以用左右方向键选落点。猫会在那里等你。再次选择「跳高台」就能恢复自动往返。</p>
+    <p>选「跳高台」，按播放看它在小院的长凳和石板之间自动往返。点凳面或地面，也可以用左右方向键选落点。猫会在那里等你。再次选择「跳高台」就能恢复自动往返。</p>
     <p>打开「叠加骨骼」，把速度调到 0.25×。上跳先蓄力，前腕先抬高，越过台沿再伸出去。下跳时先低头找地面，前爪探出去，后脚留在台上多撑一下。在前爪碰到木台时暂停，逐帧看爪垫和台沿的距离。前掌留在落点，身体继续往前，肩肘先弯，后掌踩稳后髋部再下沉。</p>
-    <h3>07　近看三个小动作</h3>
-    <p>「睡觉」时拖到俯视，看后腿收进腹下、尾巴绕到下巴前。「舔毛」时把视角转到斜侧面，看它舔爪，再从眼角向下擦两遍。「吃饭」时换到正面，看碗沿怎样遮住下巴。碗和猫用同一份深度信息判断谁在前面。</p>
+    <h3>07　近看伸展和梳洗</h3>
+    <p>从侧面比较「伸懒腰」和「拱背伸展」。前者把前爪伸远、肩膀压低，后者四脚踩稳、腰背向上顶。选「挠耳朵」，看它先把身体偏向一侧，再抬起另一侧的后脚，挠几下，停一停，再挠一阵。</p>
+    <p>「睡觉」时拖到俯视，看后腿收进腹下、尾巴绕到下巴前。「洗脸」时把视角转到斜侧面，看它舔爪，再从眼角向下擦两遍。「吃饭」时从侧面看领巾怎样随低头的动作往回收，再转到正面看碗沿怎样遮住下巴。转到斜上方，留意它吃四轮后碗里还剩多少猫粮。碗和猫用同一份深度信息判断谁在前面。</p>
     <p>把「奔跑」调到 0.25×，转到能看到领巾布结的一侧。落地时肩膀先沉，布结稍后回落。再看胸前的三角巾，领口固定，越靠近尖端摆幅越大。</p>
     <h3>08　从哪儿看出它的心情？</h3>
-    <p>选「站立」，转到斜侧面，把「情绪」从「放松」切到「开心」。尾根先抬，尾尖稍晚卷起。选「不耐烦」时，尾巴会快速扫动、停顿再回扫，眼睛还是圆的。只有「生气」时，上眼睑内侧才会压低。「端坐」和「走路」也能切换情绪。</p>
+    <p>选「站立」，转到斜侧面，把「情绪」从「放松」切到「开心」。尾巴从根部向上竖直，尾尖轻晃。坐着时尾巴始终盘在爪边。播放「端坐」时移开鼠标，看看它怎样先动耳朵，再转眼、转头。选「不耐烦」时，尾巴会快速扫动、停顿再回扫，眼睛还是圆的。只有「生气」时，上眼睑内侧才会压低。「端坐」和「走路」也能切换情绪。</p>
     <p>用 0.25× 看「开心」时怎样眯眼。两条弧线固定在眼角，上眼睑移动得多，下眼睑只轻轻抬起。完全闭上时，留下的弧线仍有整只眼睛的宽度。</p>
     <h3>09　它在盯什么？</h3>
     <p>在「陪伴」里点一下猫前方的地板。它会先盯住光点，再压低肩膀扑过去。看眼睛里那圈浅色，锁定时变窄，拍到后又慢慢变宽。着色器分别控制黑瞳的大小和位置，所以眼眶能留在原处。</p>
@@ -217,13 +223,14 @@
     <p>点左前方的木碗，或在画布上按 F 添粮。它会从木台跳下来，走到碗边，吃完再洗脸。碗固定在院子里，吃饭时猫会自己调整朝向。</p>
     <p>点「玩球」或直接拨动小院的条纹球。按住球往想要的方向甩，观察它撞上花盆后改变方向。猫爪碰到球才会把它拍走。点空地、摸头或喂饭都能中断追球。</p>
     <p>在「陪伴」里，趁它坐在地上或散步时，连续摸头或按住约 1.2 秒。等它翻过来，把手移到肚皮上，看它眯眼收爪、轻蹬后腿。打盹时也可以摸头，它会闭着眼蹭一蹭，继续蜷着睡。</p>
+    <p>单独选「摸摸头」「梦里蹭手」「摸头翻身」或「揉肚皮」，画面会自动演示触摸和松手。爱心标出触摸时机。暂停后拖动视角，再逐帧看耳朵、尾尖和四只爪子的反应。</p>
     <p>选「翻肚皮」，拖到侧面观察肩膀先贴地、腰背跟着翻转，再看前爪怎样蜷到胸前，后腿交替蹬伸。</p>
     <h3>10　猫怎么走进画里？</h3>
     <p>「陪伴」的小院在 Blender 中建模。拖动时间轴，观察树影、猫和长凳的投影怎样一起转动。暂停猫的动作后也可以点「播放一天」。按 1 切到平光，按 2 恢复日照。</p>
     <p>显卡从太阳方向分别记录院子和活动物体的深度。黑猫各部位使用同一种毛色，走进树荫时和地砖一起变暗。光点落在石板或木台上，猫爪遮住它时，爪边会映出红光。</p>
     <p>点「吹阵风」，看花茎从盆沿往上弯、树影掠过地砖。风先改变枝叶的形状，显卡再从太阳和相机两个方向画出它们。试着用 0.25× 看猫扑叶子。它会先抬眼，再朝落点起跑，爪垫碰到叶子才会把它拨开。摸头、喂饭或拖动光点可以中途接手。</p>
-    <p>「跳高台」沿用固定机位的木廊绘景。用 0.25× 播放「跳高台」，留意耳尖的暖光和木板上的影子。显卡把猫当前的网格沿光线投到脚下，尾巴一动，影子也跟着变。腾空时影子变淡，落到木台上时，影子会在台沿收住。</p>
-    <p class="ref"><span data-local><a href="mascot.blend" download>下载黑猫模型</a> · <a href="yard.blend" download>下载小院模型</a> · <a href="veranda.blend" download>下载木廊场景</a> · <a href="../motion-lab/index.html">对比距离场版</a>。</span>技术参考 <a href="https://github.com/brocketdesign/cat-cursor" target="_blank" rel="noreferrer">Cat Cursor ↗</a> 和 <a href="https://web.cs.ucdavis.edu/~neff/papers/CAT_MiG.pdf#page=6" target="_blank" rel="noreferrer">家猫动画论文 ↗</a><span data-local>，造型来自 <a href="../base/mascot-rig.svg">ArtifactFlow 黑猫原画</a></span>。</p>
+    <p>「跳高台」和「陪伴」共用小院和日照。把跳跃停在半空，拖动时间轴，看影子从石板移到长凳。切到「三维骨骼」时，虚线框标出台面，可以对照前掌的落点。</p>
+    <p class="ref"><span data-local><a href="mascot.blend" download>下载黑猫模型</a> · <a href="yard.blend" download>下载小院模型</a> · <a href="veranda.blend" download>下载木廊绘景习作</a> · <a href="../motion-lab/index.html">对比距离场版</a>。</span>技术参考 <a href="https://github.com/brocketdesign/cat-cursor" target="_blank" rel="noreferrer">Cat Cursor ↗</a> 和 <a href="https://web.cs.ucdavis.edu/~neff/papers/CAT_MiG.pdf#page=6" target="_blank" rel="noreferrer">家猫动画论文 ↗</a><span data-local>，造型来自 <a href="../base/mascot-rig.svg">ArtifactFlow 黑猫原画</a></span>。</p>
     </section>
   </dialog>
 </body>

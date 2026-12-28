@@ -12,7 +12,15 @@
 #dayPanel #playDay { padding-inline: 12px }
 #dayPanel #dayClock { flex: 3; min-width: 70px; height: 24px }
 #dayReadout { min-width: 45px; text-align: center; font-size: 14px; font-variant-numeric: tabular-nums; color: #553c2b }
-#stage.yard .bottom #hint { display: none }
+#stage.ledge:not(.yard) #platform {
+  position: absolute;
+  border-radius: 4px;
+  border: 1px dashed #a47044;
+  background: #cb925d22;
+  box-shadow: 0 10px #cb925d30;
+}
+#stage.life.yard .bottom #hint { display: none }
+#stage.ledge:not(.yard) .bottom #hint { color: #78614b; text-shadow: none }
 #stage.yard .top { top: min(2.1%, 14px) }
 #stage.yard #status { height: 32px }
 #gust { border: 1px solid #dacdbb9c; border-radius: 30px; padding: 8px 14px; color: #473a2e; background: #fffaf0ed }

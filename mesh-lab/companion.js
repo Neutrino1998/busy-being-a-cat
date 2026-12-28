@@ -5,9 +5,22 @@ const mealAngle = -1.04
 const bowlCenter = () => [width * .122, height * .201]
 function mealPlace() {
   const [x, y] = bowlCenter()
-  const [dx, dy] = projectPoint([0, 0, 61], mealAngle, chaseView)
+  const [dx, dy] = projectPoint([0, 0, mealDistance], mealAngle, chaseView)
   return [x - width / 2 - dx * chaseSize(), y - floorY() - dy * chaseSize()]
 }
+
+function drawHeart(cx, cy, size, elapsed, released) {
+  const beat = elapsed % 1.05
+  const t = elapsed >= 0 && released <= beat + .04 ? beat : 1
+  const heart = $('heart')
+  heart.style.opacity = hold(t, 0, .12, .55, .96)
+  if (t < 1) {
+    heart.style.left = cx + size * (27 + 3 * sin(TAU * t)) + 'px'
+    heart.style.top = cy - size * (26 + 17 * t) + 'px'
+    heart.style.transform = 'translate(-50%,-50%) rotate(12deg) scale(' + (.56 + .44 * ease(t, 0, .2)) + ')'
+  }
+}
+
 class Companion {
   constructor(room, savedMood) {
     this.savedMood = savedMood
@@ -80,15 +93,7 @@ class Companion {
     }
     // 指针停住时，球和猫仍会进出命中区域。这里只换光标，不触发摸头。
     if (this.pointer && !drag) this.updateCursor()
-    const beat = (this.clock - this.rubStart) % 1.05
-    const t = this.petting && this.clock - beat <= this.pat + .04 ? beat : 1
-    const heart = $('heart')
-    heart.style.opacity = hold(t, 0, .12, .55, .96)
-    if (t < 1) {
-      heart.style.left = cx + size * (27 + 3 * sin(TAU * t)) + 'px'
-      heart.style.top = cy - size * (26 + 17 * t) + 'px'
-      heart.style.transform = 'translate(-50%,-50%) rotate(12deg) scale(' + (.56 + .44 * ease(t, 0, .2)) + ')'
-    }
+    drawHeart(cx, cy, size, this.petting ? this.clock - this.rubStart : -1, this.clock - this.pat)
   }
 
   hitAt(x, y) {
@@ -139,8 +144,7 @@ class Companion {
     const dx = (x - cx) / size, dy = (y - cy) / size
     if (drag?.kind === 'light') {
       const u = x / width, v = 1 - y / height
-      const high = u >= deck.left && u <= yardBounds.bench[2] / 12 && Math.abs(v - deck.floor - deck.top) <= .08
-      this.light(u, v, high)
+      this.light(u, v, onBench(u, v))
     } else if (kind === 'pet' && hit === 'pet' && (playing || down)) {
       const center = this.belly && Math.abs(dx) > 26 ? this.belly[0] : cx
       this.pet((x - center) / (21 * size))
@@ -748,8 +752,11 @@ class Companion {
         if (t > 7.4) this.enter('wash')
         return 'belly'
       case 'wash':
-        if (t > 5.36) this.enter('bed')
+        if (t > 5.36) this.enter(this.laps % 2 === 0 ? 'scratch' : 'bed')
         return t < .65 || t > 5 ? 'sit' : 'groom'
+      case 'scratch':
+        if (t >= scratchDuration) this.enter('bed')
+        return 'scratch'
       case 'bed':
         return this.walk(dt, [.046 * width, -.077 * height], 'nest')
       case 'nest':
@@ -763,10 +770,12 @@ class Companion {
         }
         return 'sleep'
       case 'wake':
-        if (t > 5.6) this.enter(this.laps % 2 ? 'toBowl' : 'wander')
-        return t < .65 ? 'sit' : t < 1.31 ? 'stand' : 'stretch'
+        if (t < .65) return 'sit'
+        if (t < 1.31) return 'stand'
+        if (t > 1.31 + (this.laps % 2 ? archDuration : 4.3)) this.enter(this.laps % 2 ? 'toBowl' : 'wander')
+        return this.laps % 2 ? 'arch' : 'stretch'
       case 'pet':
-        if (!this.high && this.pat - this.rubStart >= 1.2) {
+        if (!this.high && this.pat - this.rubStart >= rollAfter) {
           this.enter('belly')
         } else if (this.clock - this.pat > 2.25) this.enter('wait')
         return this.standing ? 'stand' : 'sit'
@@ -803,38 +812,6 @@ class Companion {
     if (Math.abs(this.bend) + Math.abs(this.trail) > .001) {
       this.steer(0, 0, 0, dt)
       this.pivot(animator.pose)
-    }
-  }
-
-  // 卧姿保留原来的承重点。脸颊先迎向手，耳朵和尾尖稍晚跟上。
-  rub(p) {
-    const t = this.clock - this.rubStart
-    const sleeping = this.state === 'sleep'
-    const press = ease(t, 0, .19) * (1 - ease(this.clock - this.pat, .76, 1.53))
-    const rock = sin(t * (sleeping ? 4.4 : 6.3))
-    const lean = press * (.76 + .24 * rock)
-    p.head = add(p.head, yaw([3.4 * this.side * lean, (sleeping ? 4.2 : 2.5) * lean, 0], -angle))
-    p.angles[1] -= (sleeping ? .19 : .13) * lean
-    p.angles[2] += (.17 * this.side + .105 * rock) * press
-    p.ears[0] += .52 * lean
-    p.ears[1] += .42 * lean + .34 * hold(t, .22, .32, .4, .59)
-    const flick = press * (.5 + .5 * sin(5.4 * t - 1.35))
-    p.tail[4][1] += 1.5 * flick
-    p.tail[5] = add(p.tail[5], [-3 * flick, 5 * flick, 3 * flick])
-    if (sleeping) return
-
-    // 肚皮朝上时交替收腕、轻蹬后脚，幅度跟随翻身程度。
-    p.squint[0] = max(p.squint[0], ease(t, 0, .09) * (1 - ease(this.clock - this.pat, .97, 1.13)))
-    const curl = press * ease(Math.abs(p.recline[2]), .8, 1.9)
-    p.recline[1] -= .17 * rock * curl
-    p.recline[2] += .12 * sin(6.3 * t - .55) * curl
-    for (const side of [-1, 1]) {
-      const fore = side < 0 ? p.foreL : p.foreR
-      const hind = side < 0 ? p.hindL : p.hindR
-      const squeeze = curl * (.65 + .35 * sin(6.3 * t - side * .8))
-      fore[1] = add(fore[1], scaleBy([-side * 5, -3, -4], squeeze))
-      fore[2][2] -= 3 * squeeze
-      hind[1][2] -= 7 * curl * max(0, side * rock)
     }
   }
 
@@ -912,26 +889,11 @@ class Companion {
         leg[1][0] += paw * (4 - (8 + 3.5 * sin(this.clock * 3)) * swipe)
       }
     } else if (this.petting && (gait === 'sleep' || gait === 'belly')) {
-      this.rub(p)
+      petResting(p, this.clock - this.rubStart, this.clock - this.pat, this.side, gait === 'sleep', angle)
     } else if (this.state === 'pet') {
-      const happy = 1 - ease(this.clock - this.pat, 1.04, 1.86)
-      const nuzzle = happy * sin(this.age * 6)
-      p.squint[0] = ease(this.age, 0, .085) * (1 - ease(this.clock - this.pat, 1.28, 1.42))
-      p.expression = [0, .52 * happy]
-      p.angles[1] -= .24 * happy
-      p.angles[2] += .19 * this.side * happy + .066 * nuzzle
-      p.head[0] += 2.6 * this.side * happy
-      p.head[1] += 1.7 * happy + .9 * nuzzle
-      p.ears = [happy * .6 + .26 * nuzzle, happy * .6 - .26 * nuzzle]
-      const lift = ease(this.age, .04, .47) * happy
-      if (this.standing) carryTail(p, this.clock, lift, 0, 0, { upright: lift })
-      else {
-        const up = [[-3, 13, -19], [-22, 14, -23], [-36, 22, -20], [-40, 39, -16],
-        [-41, 56, -14], [-40 + 2 * sin(7 * this.age), 73, -12]]
-        p.tail = p.tail.map((v, i) => mix(v, up[i], lift))
-      }
+      petHead(p, this.age, this.clock - this.pat, this.side, this.standing, this.clock)
     } else if (this.state === 'proud') {
-      carryTail(p, this.clock, 1, 0, 0, { upright: 1 - ease(this.age, 1.5, 2.58) })
+      carryTail(p, this.clock, 1, 0, 0, { upright: 1 })
       p.squint[0] = hold(this.age, .61, .7, 1.06, 1.23)
     } else if (this.state === 'look') {
       p.angles[1] -= .24 * sin(this.age * 2)
@@ -973,7 +935,7 @@ class Companion {
     }
     if (this.watching) return '盯住叶子'
     return {
-      toBowl: '去吃饭', eat: '吃饭中', wait: '等你摸摸', wander: '四处逛逛', look: '竖起耳朵', wash: '舔爪洗脸', bed: '去找睡窝',
+      toBowl: '去吃饭', eat: '吃饭中', wait: '等你摸摸', wander: '四处逛逛', look: '竖起耳朵', wash: '舔爪洗脸', scratch: '挠挠耳朵', bed: '去找睡窝',
       nest: '准备趴下', sleep: '打盹中', wake: '伸个懒腰', pet: '蹭蹭你的手', proud: '得意洋洋', belly: '翻肚皮'
     }[this.state]
   }

@@ -91,6 +91,191 @@ function mirrorBelly(p) {
   Object.assign(p, { foreL: p.foreR, foreR: p.foreL, hindL: p.hindR, hindR: p.hindL })
 }
 
+// 陪伴和独立预览共用抚摸反应。t 从第一次触碰算起，released 从最后一次触碰算起。
+function petHead(p, t, released, side, standing, clock) {
+  const happy = 1 - ease(released, 1.04, 1.86)
+  const nuzzle = happy * sin(t * 6)
+  p.squint[0] = ease(t, 0, .085) * (1 - ease(released, 1.28, 1.42))
+  p.expression = [0, .52 * happy]
+  p.angles[1] -= .24 * happy
+  p.angles[2] += .19 * side * happy + .066 * nuzzle
+  p.head[0] += 2.6 * side * happy
+  p.head[1] += 1.7 * happy + .9 * nuzzle
+  p.ears = [happy * .6 + .26 * nuzzle, happy * .6 - .26 * nuzzle]
+  const lift = ease(t, .04, .47) * happy
+  if (standing) carryTail(p, clock, lift, 0, 0, { upright: lift })
+  else p.tail[5][1] += 2.2 * lift * (1 + sin(7 * t))
+}
+
+// 保留卧姿的承重点。脸颊先迎向手，耳朵和尾尖稍晚跟上。
+function petResting(p, t, released, direction, sleeping, view = -p.angles[0]) {
+  const press = ease(t, 0, .19) * (1 - ease(released, .76, 1.53))
+  const rock = sin(t * (sleeping ? 4.4 : 6.3))
+  const lean = press * (.76 + .24 * rock)
+  p.head = add(p.head, yaw([3.4 * direction * lean, (sleeping ? 4.2 : 2.5) * lean, 0], -view))
+  p.angles[1] -= (sleeping ? .19 : .13) * lean
+  p.angles[2] += (.17 * direction + .105 * rock) * press
+  p.ears[0] += .52 * lean
+  p.ears[1] += .42 * lean + .34 * hold(t, .22, .32, .4, .59)
+  const flick = press * (.5 + .5 * sin(5.4 * t - 1.35))
+  p.tail[4][1] += 1.5 * flick
+  p.tail[5] = add(p.tail[5], [-3 * flick, 5 * flick, 3 * flick])
+  if (sleeping) return
+
+  // 肚皮朝上时交替收腕、轻蹬后脚，幅度跟随翻身程度。
+  p.squint[0] = max(p.squint[0], ease(t, 0, .09) * (1 - ease(released, .97, 1.13)))
+  const curl = press * ease(Math.abs(p.recline[2]), .8, 1.9)
+  p.recline[1] -= .17 * rock * curl
+  p.recline[2] += .12 * sin(6.3 * t - .55) * curl
+  for (const side of [-1, 1]) {
+    const fore = side < 0 ? p.foreL : p.foreR
+    const hind = side < 0 ? p.hindL : p.hindR
+    const squeeze = curl * (.65 + .35 * sin(6.3 * t - side * .8))
+    fore[1] = add(fore[1], scaleBy([-side * 5, -3, -4], squeeze))
+    fore[2][2] -= 3 * squeeze
+    hind[1][2] -= 7 * curl * max(0, side * rock)
+  }
+}
+
+// 预览只编排触碰和松手的时间。方向固定在猫的局部坐标里，旋转相机不会改变动作。
+const rollAfter = 1.2
+const touches = {
+  pet: { period: 4, duration: .84 },
+  dream: { period: 4.6, duration: 1.36 },
+  rollover: { period: 10, duration: rollAfter },
+  rub: { period: 5, duration: 2.22 }
+}
+
+function touchAt(name, time) {
+  const { period, duration } = touches[name]
+  const t = time % period - .42
+  return { t, released: max(0, t - duration), alternate: Math.floor(time / period) % 2 === 1 }
+}
+
+activities.pet = time => {
+  const { t, released, alternate: standing } = touchAt('pet', time)
+  const stance = up => {
+    const p = controls(up ? 'stand' : 'sit', time, 0, [0, 0], 0)
+    if (up) carryTail(p, time, 0, 0, 0)
+    return p
+  }
+  const p = stance(standing)
+  if (t >= 0) {
+    const side = (standing ? -.88 : .88) * (1 - ease(released, 1.04, 1.86))
+    petHead(p, t, released, side, standing, time)
+  }
+  const change = t - 2.84
+  if (change <= 0) return p
+  const next = stance(!standing)
+  changeStance(next, p, !standing, change)
+  return next
+}
+
+activities.dream = time => {
+  const p = activities.sleep(time + 2)
+  const { t, released, alternate } = touchAt('dream', time)
+  if (t >= 0) petResting(p, t, released, alternate ? .9 : -.9, true)
+  return p
+}
+
+activities.rollover = time => {
+  const { t, released } = touchAt('rollover', time)
+  const sit = controls('sit', time, 0, [0, 0], 0)
+  if (t < 0) return sit
+  if (released > 7.34) {
+    changeStance(sit, activities.belly(7.34), false, released - 7.34)
+    return sit
+  }
+  petHead(sit, min(t, rollAfter), 0, .8, false, time)
+  if (!released) return sit
+  const p = activities.belly(released)
+  if (released < 1.55) petResting(p, t, released, .8, false)
+  if (released < .85) p.squint[0] = 1
+  if (released < .84) blendControls(p, sit, ease(released, 0, .84))
+  return p
+}
+
+activities.rub = time => {
+  // 保持在翻身后的仰卧段，让交替蹬腿和收腕完全由抚摸驱动。
+  const p = activities.belly(5.5)
+  const { t, released, alternate } = touchAt('rub', time)
+  if (t >= 0) petResting(p, t, released, alternate ? -.76 : .76, false)
+  return p
+}
+
+// 四脚踩稳后再提腰。臀部先抬，肩膀稍晚跟上，头往前探，尾尖最后松开。
+const archDuration = 4.25
+activities.arch = time => {
+  const t = time % archDuration
+  const p = controls('stand', time, 0, [0, 0], 0)
+  const gather = hold(t, .08, .41, .48, .82)
+  const hips = hold(t, .32, 1.09, 2.49, 3.48)
+  const arch = hold(t, .45, 1.34, 2.33, 3.52)
+  const reach = hold(t, .28, 1.18, 2.73, 3.79)
+  p.hip = [0, 40.5 + 6.2 * hips - 2.5 * gather, -21 + 3 * hips]
+  p.chest = [0, 41 + 3.5 * arch - 2 * gather, 19 - 2 * arch]
+  p.spine[0] = 15.5 * arch + .72 * sin(t * 4) * arch
+  p.head = mix(p.head, add(p.chest, [0, 2 - 2 * arch, 35]), reach)
+  p.angles = [-.42 * reach, -.075 + .32 * reach, .08 * reach]
+  p.pupils = [-1.25 * reach, -.94 * reach]
+  p.squint[0] = hold(t, .97, 1.12, 1.83, 2.13)
+  p.ears = [.47 * arch, .28 * arch]
+  p.travel[0] = reach
+  for (const side of [-1, 1]) {
+    const fore = side < 0 ? p.foreL : p.foreR
+    const hind = side < 0 ? p.hindL : p.hindR
+    fore[0] = add(p.chest, [side * 11, .65 - 2.8 * arch, 2 * arch])
+    hind[0] = add(p.hip, [side * 12.5, 0, -4.4 * hips])
+    hind[2] = mix(hind[2], [0, 12, -.45], hips)
+  }
+  // 从尾根逐段松开原有的弯钩。直接插值两条曲线的坐标会让尾尖穿过尾根。
+  const start = p.tail
+  p.tail = [add(p.hip, [0, 8, -11])]
+  for (const [i, slope] of [.84, .18, -.78, -1.55, -1.9].entries()) {
+    const v = difference(start[i + 1], start[i])
+    const curl = Math.atan2(v[1], -v[2]) + (v[1] < 0 ? TAU : 0)
+    const open = hold(t - .085 * i, .38, 1.19, 2.44, 3.61)
+    const angle = curl + (slope - curl + .026 * i * sin(3.6 * t - .65 * i)) * open
+    const length = Math.hypot(v[1], v[2]) * (1 - open) + 14.3 * open
+    const sway = v[0] * (1 - open) + 1.5 * sin(3 * t - .56 * i) * open
+    p.tail.push(add(p.tail[i], [sway, length * sin(angle), -length * cos(angle)]))
+  }
+  return p
+}
+
+// 把重心交给另一侧臀部和两只前掌。右后腿绕到外侧，再向耳根挠两阵。
+const scratchDuration = 4.5
+activities.scratch = time => {
+  const t = time % scratchDuration
+  const p = controls('sit', time, 0, [0, 0], 0)
+  const shift = hold(t, .08, .56, 3.6, 4.28)
+  const lean = hold(t, .29, .94, 3.41, 4.08)
+  const lift = hold(t, .43, 1.03, 3.29, 3.91)
+  const burst = hold(t, .97, 1.13, 1.97, 2.12) + hold(t, 2.28, 2.44, 3.11, 3.26)
+  const phase = 26 * t + .54 * sin(6.6 * t)
+  const scratch = sin(phase) * burst
+  p.hip[0] -= 4 * shift
+  p.chest = add(p.chest, [-4.8 * shift, -7.1 * lean, 3 * lean])
+  p.head = mix(p.head, [4.5 + scratch * .68, 55 - .85 * scratch, 15], lean)
+  p.angles = [.22 * lean, -.075 + .23 * lean, -.83 * lean + .044 * scratch]
+  p.cloth = [-4 * lean, -14 * lean]
+  p.squint[0] = hold(t, .74, .89, 2.04, 2.19) + hold(t, 2.27, 2.4, 3.33, 3.54)
+  p.ears[1] += .48 * lean + .48 * burst * (.5 + .5 * sin(phase - .66))
+  p.ears[0] += .76 * hold(t, 3.68, 3.76, 3.82, 4)
+  for (const limb of [p.foreL, p.foreR]) {
+    limb[0] = add(limb[0], [-4.8 * shift, -7.1 * lean, 2 * lean])
+  }
+  p.hindL[0][0] -= 4 * shift
+  const leg = p.hindR
+  leg[0] = add(leg[0], [2 * shift, 1.6 * shift, 3 * shift])
+  const clear = sin(Math.PI * lift)
+  leg[1] = mix(leg[1], [42 - 1.5 * scratch, 44 + 3.2 * scratch, -2.9 + 1.3 * cos(phase) * burst], lift)
+  leg[1][0] += 10 * clear
+  leg[2] = mix(leg[2], [1, -10, -5], lift)
+  leg[3] = mix(leg[3], [-3, 5, 1.5], lift)
+  return p
+}
+
 activities.groom = time => {
   const p = controls('sit', time, 0, [0, 0], 0)
   const t = time % 4.9
@@ -121,7 +306,7 @@ const mealDips = [
   [5.91, 6.48, 8.18, 8.68],
   [8.93, 9.34, 10.52, 11.04]
 ]
-const mealDuration = 11.85
+const mealDuration = 11.85, mealDistance = 61
 
 function eatenAt(t) {
   return mealDips.reduce((total, [, from, to]) => total + ease(t, from, to), 0) / mealDips.length
@@ -134,7 +319,7 @@ activities.eat = time => {
   const chew = .5 + .5 * cos(14 * t + .65 * sin(4 * t))
   const look = hold(t, 4.87, 5.18, 5.55, 6.13) + hold(t, 10.85, 11.15, 11.51, mealDuration)
   const glance = (t < 7 ? -.82 : 1) * look
-  p.dish = [1]
+  p.dish = [1, bite]
   p.head = [2 * sin(3 * time) * bite, 63 - bite * (22 + 3 * chew) + 5 * look, 40 + 9 * bite]
   p.chest = [0, 39 - bite * 7, 19]
   p.angles = [-.31 * glance, .26 + (.43 + .1 * chew) * bite - .23 * look, -.11 * glance]
@@ -213,8 +398,8 @@ function carryTail(p, time, high, lash, turn, { upright = 0, running = 0, beat =
   const path = p.tail
   // 拍爪时背线随重心前倾，带动竖尾。甩尾有自己的起拍点，日常摆动始终走仿真时钟。
   const lean = walk * clamp(Math.atan2(p.hip[1] - p.chest[1], p.chest[2] - p.hip[2]) - .15, -.22, .22)
-  const balance = upright * walk * clamp((p.chest[0] - p.hip[0]) / 34, -.2, .2)
-  const root = add(p.hip, [0, 8 - walk * 3, -12])
+  const balance = clamp((p.chest[0] - p.hip[0]) / 34, -.2, .2)
+  const root = add(p.hip, [0, 8 - walk * 3 - 3 * upright, -12])
   p.tail = [mix(root, path[0], running)]
   for (let j = 0; j < 5; j++) {
     const u = (j + 1) / 5
@@ -223,13 +408,15 @@ function carryTail(p, time, high, lash, turn, { upright = 0, running = 0, beat =
     const down = [-.36, -.94, -1.17, -.9, .18][j] + .3 * walk
     const up = (walk ? [.46, 1.08, 2.16, 3, 3.6] : [.54, 1.15, 1.81, 2.79, 3.29])[j]
     const curl = down + high * (up - down) + (.045 + .22 * u ** 4) * sin(3.5 * t - 2 * u)
-    const straight = (j ? 1.54 : .57) + lean * (1 + .8 * u) + .055 * sin(6 * t) + .17 * u ** 6 * sin(10 * t)
+    const straight = [.54, 1.26, 1.56, 1.58, 1.73][j] + lean * (1 + .8 * u) + .055 * sin(6 * t) + .17 * u ** 6 * sin(10 * t)
     const angle = curl + upright * (straight - curl) + (.52 - u * .63) * Math.abs(sweep)
     const sway = (.14 + .13 * walk) * sin(2.7 * t - 2 * u) + .36 * turn
       + (.85 + .46 * u) * sweep + (1 - high) * (.14 + .63 * u ** 4)
     const length = 13.6, reach = length * cos(angle)
     let segment = [-reach * sin(sway), length * sin(angle), -reach * cos(sway)]
-    if (balance) segment = roll(segment, balance)
+    // 站立时尾根稍向侧方让开，尾梢竖在耳后。走跑中靠尾巴平衡身体。
+    const tilt = upright * (walk ? balance : [.74, .58, .25, .08, 0][j])
+    if (tilt) segment = roll(segment, tilt)
     // 混合方向、保留段长，避免下垂与竖直取中点时尾尖缩回身体。
     if (running) {
       const along = difference(path[j + 1], path[j])
@@ -241,7 +428,24 @@ function carryTail(p, time, high, lash, turn, { upright = 0, running = 0, beat =
   }
 }
 
-moods.sit = moods.stand = moods.walk = (p, animator, turn) => {
+// 一只耳朵先转，眼睛先于头部找到方向，停一下再缓缓回正。
+function listen(p, time) {
+  const t = time % 14.8
+  const glance = delay => hold(t - delay, .96, 1.10, 1.88, 2.47)
+    - .82 * hold(t - delay, 5.18, 5.36, 6.67, 7.29)
+    + .48 * hold(t - delay, 11.37, 11.58, 11.97, 12.46)
+  const turn = glance(.085), look = glance(0)
+  p.ears[1] += .95 * hold(t, .82, .93, 1.09, 1.34)
+  p.ears[0] += .93 * hold(t, 5.05, 5.16, 5.36, 5.71)
+  p.pupils = [1.83 * look, .53 * look]
+  p.expression[1] += .55 * Math.abs(look) * (1 - p.expression[0]) * (1 - p.expression[1])
+  p.angles[0] += .66 * turn
+  p.angles[1] -= .12 * turn
+  p.angles[2] -= .13 * glance(.2)
+  p.head = add(p.head, [2.35 * turn, .72 * Math.abs(turn), -.92 * turn * turn])
+}
+
+moods.sit = moods.stand = moods.walk = (p, animator, turn, reaction) => {
   const { elapsed: time, mood } = animator
   const auto = mood === 'auto'
   const t = time % 12
@@ -255,19 +459,14 @@ moods.sit = moods.stand = moods.walk = (p, animator, turn) => {
   const [happy, impatient, high, frown] = animator.feeling
   const sweep = tailBeat(time)
   if (p.seated[0]) {
-    // 坐着时尾根仍绕在臀侧，只抬起末端。
-    const raise = auto ? 0 : happy
-    const lift = [[-3, 10, -20], [-24, 9, -21], [-37, 12, -14], [-43, 25, -8], [-43, 40, -5], [-35, 47, 1]]
-    p.tail = p.tail.map((v, i) => {
-      const u = i / 5
-      const beat = tailBeat(time - .18 * u)
-      const tip = mix(v, lift[i], raise)
-      tip[0] -= u ** 3 * (impatient * ((auto ? 5 : 17) + 13 * beat) + 4 * raise * sin(4 * time))
-      tip[1] += u ** 4 * (raise * 4 * sin(time * 4 - 1) + impatient * 11 * Math.abs(beat))
-      tip[2] += u ** 2 * (impatient * (6 - 10 * beat) + raise * 5 * sin(3 * time - 2 * u))
-      return tip
+    // 坐姿的尾巴始终绕在爪前。开心时轻拍尾尖，烦躁时左右扫地。
+    p.tail.forEach((point, i) => {
+      const u = i / 5, beat = tailBeat(time - .18 * u)
+      point[0] -= u ** 3 * impatient * ((auto ? 5 : 17) + 13 * beat)
+      point[1] += u ** 4 * (happy * 2 * (1 + sin(4 * time)) + impatient * 6 * Math.abs(beat))
+      point[2] += u ** 2 * impatient * (6 - 10 * beat)
     })
-  } else carryTail(p, time, high, impatient, turn)
+  } else carryTail(p, time, high, impatient, turn, { upright: happy })
 
   // 眼睛、耳朵与尾尖有各自的节拍。
   const slow = hold(auto ? t : time % 4.8, 2.16, 2.285, 2.71, 2.93)
@@ -277,4 +476,5 @@ moods.sit = moods.stand = moods.walk = (p, animator, turn) => {
   p.angles[2] += .07 * happy - .066 * sweep * impatient
   p.ears[0] += impatient * (.9 + .36 * sweep)
   p.ears[1] += impatient * (.9 - .36 * sweep)
+  if (p.seated[0] && !p.pupils.some(Boolean) && (!reaction || reaction.state === 'wait')) listen(p, time)
 }

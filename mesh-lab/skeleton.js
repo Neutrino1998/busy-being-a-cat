@@ -119,9 +119,12 @@ function skeleton(p, thickness = 1) {
     () => [thickness, thickness])
   const collar = mix(p.chest, p.head, .48)
   collar[1] = (p.head[1] - 19.9 + 2 * p.bow[0]) * (1 - moving) + (collar[1] - 3) * moving
-  collar[2] += seat * 2.3
+  // 低头进食时领巾随颈部后收，三角下摆贴向胸前，给碗沿留出空间。
+  const tuck = smooth(p.dish[1])
+  collar[1] += 3.6 * tuck
+  collar[2] += seat * 2.3 - 4.3 * tuck
   // 蜷睡时领口沿颈骨套在下颌后方。由头部横轴确定左右，布结始终在同一侧。
-  const lean = (.26 + .3 * moving) * Math.atan2(p.head[2] - p.chest[2], p.head[1] - p.chest[1])
+  const lean = (.26 + .3 * moving + .22 * tuck) * Math.atan2(p.head[2] - p.chest[2], p.head[1] - p.chest[1])
   const cloth = basis.map(v => yaw(pitch(v, lean), pan * .26 + .74 * bend))
   const neck = unit(difference(p.head, p.chest))
   const fold = smooth(max(curled, low))

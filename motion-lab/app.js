@@ -7,8 +7,17 @@ const actions = [...document.querySelectorAll('[data-action]')]
 const layers = [...document.querySelectorAll('[data-layer]')]
 const guide = document.querySelector('dialog')
 const reduce = matchMedia('(prefers-reduced-motion: reduce)')
-const angles = { life: .15, sit: 0, stand: TAU / 9, wave: 0, stretch: 1.14, belly: 1.27, ball: 1.05, walk: 1, run: 1.14, sleep: .69, groom: .76, eat: .99, chase: 0, ledge: 1.31 }
+const angles = { life: .15, sit: 0, stand: TAU / 9, wave: 0, stretch: 1.14, arch: 1.19, scratch: -.78, belly: 1.27, ball: 1.05, walk: 1, run: 1.14, sleep: .69, groom: .76, eat: .96, pet: .75, dream: .67, rollover: 1.03, rub: 1.28, chase: 0, ledge: 1.31 }
 const orbit = $('orbit')
+const pitches = { arch: .09, scratch: .075, belly: .48, pet: .1, dream: .34, rollover: .34, rub: .52, eat: .28 }
+const yardAction = name => name === 'life' || name === 'ledge'
+const touchAction = name => !!orbit && !!touches[name]
+const touchTips = {
+  pet: '爱心亮起时开始摸头。坐着时尾巴盘在爪前，站起来被摸时尾巴会竖直。',
+  dream: '脸颊先迎向手，耳朵和尾尖跟着动。暂停后从上方看看，前后爪仍然收在身下。',
+  rollover: '从坐姿开始，持续摸头约 1.2 秒。用慢放看它怎样压低肩膀、侧躺，再翻出肚皮。',
+  rub: '摸到肚皮时它会眯眼、收腕、轮流蹬后脚。打开「叠加骨骼」看胸廓和骨盆的摆动。'
+}
 const moodButtons = [...document.querySelectorAll('[data-mood]')]
 const tips = orbit ? [
   '暂停「走路」，打开转台。蓝绿和橙色区分远近，观察肩胛、肘和爪子怎样连接。',
@@ -28,15 +37,15 @@ let paw = -1, pace = 0
 let orbiting = false, elevation = .038
 let chaseView = .36
 const dayPanel = $('dayPanel') ? setupDayPanel($('dayPanel'), () => { draw(); schedule() }) : null
-// 陪伴和动作展示分别记住用户调过的材质，切换时只交换这一组参数。
+// 小院和单动作展示分别记住用户调过的材质，切换时只交换这一组参数。
 let otherMaterial = { stroke: 0, blend: 1 }
 let ledge, sceneFrame, companion
 let landing = [0, 0]
 let mouse = [0, 0], position = [0, 0], spot = [0, 0], gait = 'sit'
-const framing = { life: 0, chase: 0, sit: 1, stand: 1, wave: 1, walk: .98, run: .82, stretch: .91, belly: .96, sleep: 1.07, groom: 1, eat: .92, ledge: 0 }
-const sampleTime = { life: 0, sit: 0, stand: 0, wave: 1.12, stretch: 1.71, belly: 2.6, ball: 1.55, walk: .22, run: .06, sleep: 2, groom: .88, eat: 1.06, chase: 0, ledge: .88 }
-const chaseSize = () => action === 'life' ? verandaScale() : min(width / 360, height / 300)
-const floorY = () => height * (action === 'life' || action === 'ledge' ? deck.floor : .38)
+const framing = { life: 0, chase: 0, sit: 1, stand: 1, wave: 1, walk: .98, run: .82, stretch: .91, arch: .95, scratch: 1.04, belly: .96, sleep: 1.07, groom: 1, eat: .92, pet: 1, dream: 1.18, rollover: 1, rub: 1.07, ledge: 0 }
+const sampleTime = { life: 0, sit: 0, stand: 0, wave: 1.12, stretch: 1.71, arch: 1.66, scratch: 1.5, belly: 2.6, ball: 1.55, walk: .22, run: .06, sleep: 2, groom: .88, eat: 1.06, pet: 1.08, dream: .78, rollover: 2.36, rub: 1.12, chase: 0, ledge: .88 }
+const chaseSize = () => yardAction(action) ? yardScale() : min(width / 360, height / 300)
+const floorY = () => height * (yardAction(action) ? deck.floor : .38)
 const spotRange = () => height * .18
 const wrap = a => Math.atan2(sin(a), cos(a))
 
@@ -123,6 +132,7 @@ function chase(dt, body) {
 
 function poseOnLedge(dt) {
   ledge.step(dt)
+  ledge.breeze.step(ledge.clock)
   sceneFrame = ledge.frame()
   angle = goalAngle = sceneFrame.facing
   animator.time = ledge.clock
@@ -181,42 +191,54 @@ function drawBones(frame, x, y, scale) {
 function draw() {
   const chasing = action === 'chase' || action === 'life'
   // 相机给垂尾和甩尾预留空间，避免跟着尾尖反复缩放。
-  const span = moods[action] && action !== 'sit' ? 212 : action === 'run' ? 171 : action === 'stretch' ? 180 : 141
+  const span = (moods[action] && action !== 'sit') || action === 'pet' || action === 'arch' ? 212
+    : action === 'eat' ? 194 : action === 'run' ? 171 : action === 'stretch' ? 180 : 141
   const base = min(width / span, (height - 110) / 126)
     / (1 + Math.abs(elevation - .038) * .38)
   const tiny = chaseSize()
   const climbing = action === 'ledge'
-  const scale = climbing ? verandaScale() : tiny + (base - tiny) * zoom
-  const veranda = climbing || action === 'life'
-  const x = climbing ? width * deck.left + sceneFrame.x * scale : width / 2 + position[0]
-  const y = climbing ? floorY() + height * deck.top * sceneFrame.level + sceneFrame.y * scale
+  const scale = tiny + (base - tiny) * zoom
+  const yard = climbing ? ledge : action === 'life' ? companion : null
+  const rise = yard ? deck.top - deck.depth : 0
+  // 吃饭时绕猫和碗之间的点取景。俯视也给碗沿留出空间。
+  const dish = animator.pose.dish[0]
+  const dx = 18 * sin(angle) * dish * scale
+  const dy = 18 * cos(angle) * sin(elevation) * dish * scale
+  const altitude = climbing ? rise * sceneFrame.level + sceneFrame.y * scale / height : 0
+  const x = climbing ? width * deck.left + sceneFrame.x * scale : width / 2 + position[0] - dx
+  const y = climbing ? floorY() + height * (deck.depth + altitude)
     : chasing ? floorY() + position[1]
-    : height * .5 - scale * (54 - 17 * animator.pose.rest[0] - 6 * animator.pose.dish[0] - 33 * animator.pose.recline[0])
+    : height * .5 + dy - scale * (54 - 17 * animator.pose.rest[0] - (54 - 44 * cos(elevation)) * dish - 33 * animator.pose.recline[0])
   const blend = layer === 1 ? 0 : +$('blend').value
-  const rig = buildRig(animator.pose, angle, animator.time, +$('tail').value, blend, climbing ? .19 : chasing ? chaseView : elevation)
+  const rig = buildRig(animator.pose, angle, animator.time, +$('tail').value, blend, climbing || chasing ? chaseView : elevation)
+  if (action === 'eat') rig.eaten = eatenAt(animator.elapsed % mealDuration)
+  if (touchAction(action) && layer === 3) {
+    const { t, released } = touchAt(action, animator.elapsed)
+    drawHeart(x + rig.head[0] * scale, height - y - rig.head[1] * scale, scale * rig.headScale, t, released)
+  }
   if (action === 'chase') $('spot').classList.toggle('hit', touchingTarget())
   if (companion) companion.display(rig, x, y, scale)
   const flight = companion?.flight
   const high = climbing ? sceneFrame.x >= 0 : flight ? flight.level : companion?.high
-  const shadowY = climbing ? floorY() + (high ? height * deck.top : 0)
+  const shadowY = climbing ? floorY() + height * (deck.depth + (high ? rise : 0))
     : flight ? floorY() + flight.shadowY : y
   const opacity = climbing ? (1 - sceneFrame.air * .85) * ease(Math.abs(sceneFrame.x), 0, 22) : flight?.opacity ?? 1
-  if (climbing) drawVeranda(scale)
-  const diameter = (climbing ? 82 - sceneFrame.air * 35 : chasing ? 85 + 36 * Math.abs(sin(angle)) : 98 + 34 * (1 - rig.seated)) * scale
+  const diameter = (climbing ? 82 - sceneFrame.air * 35 : chasing ? 85 + 36 * Math.abs(sin(angle)) : 98 + 34 * (1 - rig.seated) + 22 * dish) * scale
   Object.assign(ground.style, {
     width: diameter + 'px', height: (chasing ? scale * (24 + 20 * (1 - rig.seated) * Math.abs(cos(angle))) : diameter * max(.15, Math.abs(sin(elevation)))) + 'px',
-    left: x + 'px', top: height - shadowY + 'px',
+    left: x + dx + 'px', top: height - shadowY + dy + 'px',
     opacity,
   })
-  const sun = veranda && layer === 3 ? { ground: shadowY * ratio, opacity, high, time: climbing ? ledge.clock : companion.clock } : null
-  const life = action === 'life' ? {
-    bowl: scaleBy(bowlCenter(), ratio), eaten: companion.eaten, light: dayPanel.light,
-    breeze: companion.breeze, ball: companion.ball,
-    laser: companion.chasingLight
-      ? [0.5 + spot[0] / width, deck.floor + spot[1] / height, companion.target.high ? deck.top - deck.depth : 0]
+  // 起跳到落地的高度连续变化，影子由同一帧的网格投到石板或长凳。
+  const scene = yard && (!climbing || layer === 3) ? {
+    altitude: climbing ? altitude : (high ? rise : 0) + (y - shadowY) / height,
+    bowl: scaleBy(bowlCenter(), ratio), eaten: yard.eaten ?? 0, light: dayPanel.light,
+    breeze: yard.breeze, ball: yard.ball,
+    laser: companion?.chasingLight
+      ? [0.5 + spot[0] / width, deck.floor + spot[1] / height, companion.target.high ? rise : 0]
       : null
   } : null
-  render(rig, layer, [x * ratio, y * ratio, scale * ratio], blend, +$('stroke').value, sun, life)
+  render(rig, layer, [x * ratio, y * ratio, scale * ratio], blend, +$('stroke').value, scene)
   canvas.style.opacity = layer === 0 ? '.12' : '1'
   lines.clearRect(0, 0, width, height)
   if (overlay || layer === 0) drawBones(rig, x, y, scale)
@@ -265,11 +287,14 @@ function sync() {
   const climbing = action === 'ledge'
   const living = action === 'life'
   const interactive = living || chasing || climbing
-  if (orbit) {
-    scenery.hidden = $('room').hidden = !climbing
-  }
-  dayPanel?.show(living && layer === 3)
-  stage.classList.toggle('yard', living && layer === 3)
+  if (climbing) Object.assign($('platform').style, {
+    left: deck.left * 100 + '%', right: (1 - yardBounds.bench[2] / 12) * 100 + '%',
+    bottom: (deck.floor + deck.top - deck.depth) * 100 + '%', height: 2 * deck.depth * 100 + '%'
+  })
+  const yard = yardAction(action) && layer === 3
+  dayPanel?.show(yard)
+  stage.classList.toggle('yard', yard)
+  stage.classList.toggle('touch', touchAction(action) && layer === 3)
   stage.classList.toggle('life', living)
   stage.classList.toggle('ledge', climbing)
   stage.classList.toggle('chase', chasing)
@@ -304,7 +329,11 @@ function sync() {
   $('tail').disabled = layer === 0
   $('blend').disabled = layer < (orbit ? 3 : 2)
   $('stroke').disabled = layer !== 3
-  $('tip').textContent = living && layer !== 3 ? tips[layer] : living
+  $('tip').textContent = touchTips[action] && layer === 3 ? touchTips[action]
+    : action === 'arch' ? '从侧面看四只爪子怎样留在地面，腰背慢慢抬起。再切换「伸懒腰」对比向前压肩的姿势。'
+    : action === 'scratch' ? '慢放看它把重心交给前掌和一侧臀部，歪头用后脚挠耳朵，中间会停一小下。'
+    : action === 'eat' && layer === 3 ? '拖到斜上方看碗里的猫粮。它分四轮吃完，抬头张望时，碗里的余粮会保持不变。'
+    : living && layer !== 3 ? tips[layer] : living
     ? '在地上时，按住猫头一会儿，等它翻身再揉揉肚皮。也可以拨动条纹球，或点「吹阵风」看它扑叶子。'
     : climbing
     ? '点右边的木台让猫跳上去，点左边回地面。点选后猫会留在你选的位置，重选「跳高台」可恢复自动往返。'
@@ -340,34 +369,39 @@ function setAction(next) {
     sync()
     return
   }
-  // 单动作共用观察角度。预设机位只用于缩略图和暂停时从场景进入预览。
+  // 近距离看抚摸和进食时用各自的俯角，其余单动作保留转台视角。
   const living = next === 'life'
-  chaseView = living ? yardPitch : .36
-  if (living !== (action === 'life')) {
+  chaseView = yardAction(next) ? yardPitch : .36
+  if (yardAction(next) !== yardAction(action)) {
     for (const key of ['stroke', 'blend']) {
       const previous = $(key).value
       $(key).value = otherMaterial[key]
       otherMaterial[key] = previous
     }
   }
-  const scene = living || next === 'chase' || next === 'ledge'
-  const bellyView = next === 'belly' || action === 'belly'
-  const keepView = !scene && !bellyView && (playing || (action && !companion && action !== 'ledge' && action !== 'chase'))
+  const scene = yardAction(next) || next === 'chase'
+  const preset = next in pitches || action in pitches
+  const keepView = !scene && !preset && (playing || (action && !yardAction(action) && action !== 'chase'))
   if (scene) orbiting = false
   drag = null
   delete stage.dataset.tool
   if (companion) animator.mood = companion.savedMood
   companion = orbit && (living || next === 'chase') ? new Companion(living, animator.mood) : null
-  if (!keepView) elevation = next === 'belly' ? .48 : .038
+  if (!keepView) elevation = pitches[next] ?? .038
   if (living) {
     animator = new Animator('sit', 0, 'calm')
     angle = angles.life
   } else if (next === 'ledge') {
     ledge = new Ledge()
+    ledge.breeze = new YardBreeze()
+    ledge.ball = new YardBall()
     animator = new Animator('stand', 0, animator.mood)
     poseOnLedge(0)
-  } else if (!playing) animator = new Animator(next === 'chase' ? 'stand' : next, sampleTime[next], animator.mood)
-  if (!playing || living || action === 'life' || next === 'chase' || action === 'chase' || next === 'ledge' || action === 'ledge') zoom = framing[next]
+  } else if (!playing || touchAction(next)) {
+    // 独立互动从接触前的姿态开始，避免把上一段的站姿直接插值到仰卧。
+    animator = new Animator(next === 'chase' ? 'stand' : next, playing ? 0 : sampleTime[next], animator.mood)
+  }
+  if (!playing || scene || preset || yardAction(action) || action === 'chase') zoom = framing[next]
   action = next
   position = living ? [-.148 * width, 0] : [0, 0]
   gait = living ? 'sit' : 'stand'
@@ -375,7 +409,7 @@ function setAction(next) {
   if (next === 'chase') setSpot(.74, -.26)
   mouse = [0, 0]
   goalAngle = keepView || next === 'ledge' ? angle : angles[action]
-  if (!playing || bellyView) angle = goalAngle
+  if (!playing || preset) angle = goalAngle
   sync()
 }
 
@@ -406,7 +440,7 @@ function thumbnails() {
     const target = name === 'ledge' ? new Ledge().frame(sampleTime.ledge).p
       : name === 'life' ? controls('sit', 0, 0, [0, 0], 0)
       : controls(name === 'chase' ? 'walk' : name === 'ball' ? 'stretch' : name, sampleTime[name], name === 'run' ? .91 : .23, [0, 0], 0)
-    const rig = buildRig(solvePose(target), name === 'chase' ? 1.38 : angles[name], .22, 1, 1, name === 'belly' ? .48 : .038)
+    const rig = buildRig(solvePose(target), name === 'chase' ? 1.38 : angles[name], .22, 1, 1, pitches[name] ?? .038)
     const [left, bottom, right, top] = rig.bounds
     const size = min(name === 'chase' ? .86 : 1.12, 202 / (right - left), 124 / (top - bottom))
     const x = (name === 'chase' || name === 'ball' ? 88 : 108) - (left + right) * size * .5
@@ -420,7 +454,7 @@ function thumbnails() {
       pen.fillStyle = '#bf8959'
       pen.fillRect(142, 110, 65, 28)
     }
-    if (name === 'life') {
+    if (name === 'life' || touchAction(name)) {
       pen.fillStyle = '#dc6551'
       pen.fill(new Path2D('M160 33C137 17 150 5 160 15C171 4 184 17 160 33Z'))
     }
@@ -451,7 +485,7 @@ function resize() {
   width = stage.clientWidth
   height = stage.clientHeight
   ratio = min(window.devicePixelRatio, 2, 1400 / max(width, height))
-  for (const c of (orbit ? [canvas, wire, scenery] : [canvas, wire])) {
+  for (const c of [canvas, wire]) {
     c.width = Math.round(width * ratio)
     c.height = Math.round(height * ratio)
   }
@@ -500,8 +534,8 @@ function showSheet(name) {
   $('sheet').alt = (sit ? '端坐' : '站立') + '的正面、斜侧、侧面和背面设定图'
   for (const button of poseButtons) button.setAttribute('aria-pressed', button.dataset.pose === name)
   const pose = new Animator(name).pose
-  const blend = action === 'life' ? +otherMaterial.blend : +$('blend').value
-  const stroke = action === 'life' ? +otherMaterial.stroke : +$('stroke').value
+  const blend = yardAction(action) ? +otherMaterial.blend : +$('blend').value
+  const stroke = yardAction(action) ? +otherMaterial.stroke : +$('stroke').value
   const h = min(canvas.height, canvas.width, 600), w = h * .895
   for (const button of views) {
     const view = +button.dataset.view * TAU / 360
@@ -527,7 +561,7 @@ function showSheet(name) {
 for (const button of poseButtons) button.onclick = () => showSheet(button.dataset.pose)
 $('compare').onclick = () => {
   showGuide(true)
-  showSheet(['sit', 'wave', 'sleep', 'groom'].includes(action) ? 'sit' : 'stand')
+  showSheet(['sit', 'wave', 'sleep', 'groom', 'scratch', 'dream', 'pet', 'rollover'].includes(action) ? 'sit' : 'stand')
 }
 $('help').onclick = () => showGuide(false)
 guide.onclose = schedule
@@ -551,7 +585,7 @@ const experiments = {
   stroke: orbit ? '调到零可以看到没有描边的网格。观察爪子和领巾交叠时，深度差如何变成边线。' : '黑边沿着距离为零的线向内外展开。加宽描边不会改变关节的位置。'
 }
 settings.forEach(input => input.oninput = () => {
-  $('tip').textContent = action === 'life' && input.id === 'blend'
+  $('tip').textContent = yardAction(action) && input.id === 'blend'
     ? '调节日照对毛色的影响，观察走进树荫和靠近门灯时的变化。' : experiments[input.id]
   updateSettings()
   draw()
@@ -588,8 +622,10 @@ stage.onpointerdown = event => {
     return
   }
   if (action === 'ledge') {
-    const x = event.clientX - stage.getBoundingClientRect().left
-    ledge.choose(x > deck.left * width)
+    const box = stage.getBoundingClientRect()
+    const u = (event.clientX - box.left - stage.clientLeft) / width
+    const v = 1 - (event.clientY - box.top - stage.clientTop) / height
+    ledge.choose(onBench(u, v))
     playing = true
     sync()
     return

@@ -1,11 +1,12 @@
-// 正交木廊的两层落点。floor 从下往上量，top 是台面中心相对地板的高度。
+// 小院长凳的两层落点。floor 从下往上量，top 是台面中心相对地板的高度。
 const deck = { floor: .325, left: .57, right: .97, top: .215, depth: .07 }
+const onBench = (u, v) => u >= deck.left && u <= yardBounds.bench[2] / 12
+  && Math.abs(v - deck.floor - deck.top) <= deck.depth + .01
 const turnStart = .26, turnEnd = 1.08
 // 前掌触地时身体还在落点后方。肩肘折起，躯干前移，刚好抵消前掌收回的距离。
 const landingReach = land => 20 * (1 - ease(land, -.045, .112))
-const scenery = document.getElementById('scenery')
 // 台上的猫要给竖起的尾尖和工具栏留出余量。
-const verandaScale = () => min(width / 360, height / 328, max(1, height * (1 - deck.floor - deck.top) - 58) / 126)
+const yardScale = () => min(width / 360, height / 328, max(1, height * (1 - deck.floor - deck.top) - 58) / 126)
 
 class Ledge {
   constructor() {
@@ -49,7 +50,7 @@ class Ledge {
   // 独立演示沿画面横轴往返。陪伴只复用腾空和落脚的时序，路线由房间决定。
   frame(elapsed = this.elapsed) {
     const up = !this.high, dir = up ? 1 : -1
-    const start = up ? -127 : 67, end = up ? 67 : -127
+    const start = up ? -116 : 58, end = up ? 58 : -116
     const edge = up ? -79 : 40
     const { p, approach, u, arc, land, remaining } = this.motion(elapsed, [0, 0, dir * (edge - start)])
     // 水平位移相对台沿，垂直位移拆成两层之间的插值和额外的腾空高度。
@@ -131,34 +132,4 @@ class Ledge {
     })
     return p
   }
-}
-
-// 只更新空气里的浮尘和落点提示，静态绘景不需要逐帧重画。
-function drawVeranda(scale) {
-  const c = scenery.getContext('2d')
-  const t = ledge.clock
-  c.setTransform(ratio, 0, 0, ratio, 0, 0)
-  c.clearRect(0, 0, width, height)
-  c.fillStyle = '#ffefb2'
-  for (let i = 1; i <= 45; i++) {
-    const phase = t * (.45 + i % 5 * .09) + i * 17
-    const x = (.12 + (i * .317 % .76) + .026 * sin(phase)) * width
-    const y = (.07 + (i * .243 % .56) + .045 * cos(phase * .62)) * height
-    c.globalAlpha = .62 * (.5 + .5 * sin(phase))
-    c.beginPath()
-    c.arc(x, y, .65 + (i % 4) * .32, 0, TAU)
-    c.fill()
-  }
-  c.globalAlpha = 1
-  if (ledge.elapsed !== null || ledge.target === ledge.high) return
-  const high = ledge.target
-  const x = width * deck.left + (high ? 67 : -127) * scale
-  const y = height - floorY() - (high ? height * deck.top : 0) - (10 + 2 * sin(6 * t)) * scale
-  c.translate(x, y)
-  c.scale(scale, scale)
-  c.strokeStyle = '#9a5329'
-  c.lineWidth = 1.1
-  const glint = new Path2D('M0 9Q1 2 8 0Q1 -2 0 -9Q-1 -2 -8 0Q-1 2 0 9')
-  c.fill(glint)
-  c.stroke(glint)
 }
