@@ -32,8 +32,8 @@ let landing = [0, 0]
 let mouse = [0, 0], position = [0, 0], spot = [0, 0], gait = 'sit'
 const framing = { life: 0, chase: 0, sit: 1, stand: 1, wave: 1, walk: .98, run: .82, stretch: .91, sleep: 1.07, groom: 1, eat: .92, ledge: 0 }
 const sampleTime = { life: 0, sit: 0, stand: 0, wave: 1.12, stretch: 1.71, walk: .22, run: .06, sleep: 2, groom: .88, eat: 1.06, chase: 0, ledge: .88 }
-const chaseSize = () => action === 'life' ? min(width / 360, height / 328, max(1, height * .46 - 58) / 110) : min(width / 360, height / 300)
-const floorY = () => height * (action === 'life' ? .325 : .38)
+const chaseSize = () => action === 'life' ? verandaScale() : min(width / 360, height / 300)
+const floorY = () => height * (action === 'life' || action === 'ledge' ? deck.floor : .38)
 const spotRange = () => height * (action === 'life' ? .14 : .18)
 const wrap = a => Math.atan2(sin(a), cos(a))
 
@@ -183,22 +183,30 @@ function draw() {
     / (1 + Math.abs(elevation - .038) * .38)
   const tiny = chaseSize()
   const climbing = action === 'ledge'
-  const scale = climbing ? ledgeScale() : tiny + (base - tiny) * zoom
-  const x = width / 2 + (climbing ? sceneFrame.x * scale : position[0])
-  const y = climbing ? height * .24 + sceneFrame.y * scale : chasing ? floorY() + position[1] : height * .5 - scale * (54 - 17 * animator.pose.rest[0] - 6 * animator.pose.dish[0])
+  const scale = climbing ? verandaScale() : tiny + (base - tiny) * zoom
+  const veranda = climbing || action === 'life'
+  const x = climbing ? width * deck.left + sceneFrame.x * scale : width / 2 + position[0]
+  const y = climbing ? floorY() + height * deck.top * sceneFrame.level + sceneFrame.y * scale
+    : chasing ? floorY() + position[1]
+    : height * .5 - scale * (54 - 17 * animator.pose.rest[0] - 6 * animator.pose.dish[0])
   const blend = layer === 1 ? 0 : +$('blend').value
-  const rig = buildRig(animator.pose, angle, animator.time, +$('tail').value, blend, climbing ? .018 : chasing ? chaseView : elevation)
+  const rig = buildRig(animator.pose, angle, animator.time, +$('tail').value, blend, climbing ? .19 : chasing ? chaseView : elevation)
   if (chasing) $('spot').classList.toggle('hit', touchingLight())
   if (companion) companion.display(rig, x, y, scale)
-  if (climbing) drawLedge(scale)
+  if (veranda) drawVeranda(scale, climbing)
   const flight = companion?.flight
+  const high = climbing ? sceneFrame.x >= 0 : flight ? flight.level : companion?.high
+  const shadowY = climbing ? floorY() + (high ? height * deck.top : 0)
+    : flight ? floorY() + flight.shadowY : y
+  const opacity = climbing ? (1 - sceneFrame.air * .85) * ease(Math.abs(sceneFrame.x), 0, 22) : flight?.opacity ?? 1
   const diameter = (climbing ? 82 - sceneFrame.air * 35 : chasing ? 85 + 36 * Math.abs(sin(angle)) : 98 + 34 * (1 - rig.seated)) * scale
   Object.assign(ground.style, {
     width: diameter + 'px', height: (chasing ? scale * (24 + 20 * (1 - rig.seated) * Math.abs(cos(angle))) : diameter * max(.15, Math.abs(sin(elevation)))) + 'px',
-    left: x + 'px', top: height - (climbing ? height * .24 + sceneFrame.shadow * scale : flight ? floorY() + flight.shadowY : y) + 'px',
-    opacity: flight ? flight.opacity : climbing ? (1 - sceneFrame.air * .85) * ease(Math.abs(sceneFrame.x - shelf.left), 0, 22) : 1,
+    left: x + 'px', top: height - shadowY + 'px',
+    opacity,
   })
-  render(rig, layer, [x * ratio, y * ratio, scale * ratio], blend, +$('stroke').value)
+  const sun = veranda && layer === 3 ? { ground: shadowY * ratio, opacity, high, time: climbing ? ledge.clock : companion.clock } : null
+  render(rig, layer, [x * ratio, y * ratio, scale * ratio], blend, +$('stroke').value, sun)
   canvas.style.opacity = layer === 0 ? '.12' : '1'
   lines.clearRect(0, 0, width, height)
   if (overlay || layer === 0) drawBones(rig, x, y, scale)
@@ -241,8 +249,7 @@ function sync() {
   const living = action === 'life'
   const interactive = living || chasing || climbing
   if (orbit) {
-    ledgeCanvas.hidden = !climbing
-    $('room').hidden = !living
+    scenery.hidden = $('room').hidden = !living && !climbing
   }
   stage.classList.toggle('life', living)
   stage.classList.toggle('ledge', climbing)
@@ -278,7 +285,7 @@ function sync() {
   $('blend').disabled = layer < (orbit ? 3 : 2)
   $('stroke').disabled = layer !== 3
   $('tip').textContent = living
-    ? '摸摸头，或把光点拖到右边的绿垫上。点地板让它跳下来。松手后，它会自己逛逛、洗脸、找地方打盹。'
+    ? '摸摸头，或把光点拖到右边的木台上。点地板让它跳下来。松手后，它会自己逛逛、洗脸、找地方打盹。'
     : climbing
     ? '点右边的木台让猫跳上去，点左边回地面。点选后猫会留在你选的位置，重选「跳高台」可恢复自动往返。'
     : chasing && orbit
@@ -394,7 +401,7 @@ function resize() {
   width = stage.clientWidth
   height = stage.clientHeight
   ratio = min(window.devicePixelRatio, 2, 1400 / max(width, height))
-  for (const c of (orbit ? [canvas, wire, ledgeCanvas] : [canvas, wire])) {
+  for (const c of (orbit ? [canvas, wire, scenery] : [canvas, wire])) {
     c.width = Math.round(width * ratio)
     c.height = Math.round(height * ratio)
   }
@@ -523,8 +530,8 @@ stage.onpointerdown = event => {
     return
   }
   if (action === 'ledge') {
-    const x = event.clientX - stage.getBoundingClientRect().left - width / 2
-    ledge.choose(x > shelf.left * ledgeScale())
+    const x = event.clientX - stage.getBoundingClientRect().left
+    ledge.choose(x > deck.left * width)
     playing = true
     sync()
     return

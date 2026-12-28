@@ -37,6 +37,7 @@ uniform mat3 view;
 uniform vec3 camera;
 uniform vec2 size, props;
 uniform float flutter, contact;
+uniform bool castShadow;
 out vec3 N, local, influence;
 out vec2 info;
 vec3 tint(float id) {
@@ -77,6 +78,11 @@ void main(){
   float pressure=contact*(1.-smoothstep(.5,softness,world.y));
   world.y=mix(world.y,.22,pressure);
   vec3 p=view*world;
+  if(castShadow){
+    // 沿林隙的斜光，把同一帧的蒙皮顶点投到脚下的平面。
+    p.xy+=(vec2(.69,-.31)-view[1].xy)*world.y;
+    p.z=-198.;
+  }
   gl_Position=vec4((p.xy*camera.z+camera.xy)*2./size-1.,-p.z/200.,1.);
   N=view*transpose(inverse(mat3(m)))*n;
   local=position;
@@ -91,6 +97,9 @@ uniform mat3 face;
 uniform vec3 center,eyes;
 uniform vec2 expressionParams;
 uniform float shading;
+uniform bool castShadow, veranda;
+uniform vec2 size;
+uniform float time;
 uniform int layer;
 out vec4 color;
 const vec3 ink=vec3(33,9,9)/255.;
@@ -144,6 +153,8 @@ vec3 expression(vec3 fur){
   return fur;
 }
 void main(){
+  // 250 只标记影子，后处理时仍视作背景，不给影子描边。
+  if(castShadow){ color=vec4(0.,0.,0.,250./255.); return; }
   int id=int(info.x+.5);
   vec3 n=normalize(N);
   float light=dot(n,vec3(-.36,.77,.52));
@@ -154,6 +165,23 @@ void main(){
   if(id==13)base=vec3(202,119,55);
   if(id==14)base=vec3(234,128,120);
   vec3 c=base/255.*(1.-shading*(1.-band)*.095);
+  if(veranda){
+    float sun=dot(n,vec3(-.72,.68,-.14));
+    float rim=smoothstep(.51,.94,sun)*(1.-smoothstep(.09,.52,n.z));
+    // 林隙投下的光带固定在廊上，猫走过时迎光面才会亮起来。
+    vec2 p=gl_FragCoord.xy/size;
+    float u=34.*p.x+47.*p.y+.7*sin(time*.74);
+    float flecks=sin(u+2.*sin(25.*p.x))+.62*sin(1.7*u+sin(time*.63)+8.*p.y);
+    float sunlight=smoothstep(-.45,.84,flecks);
+    float sky=smoothstep(.22,.46,sun);
+    // 固定在材质上的颗粒，转身时笔触跟着毛色走。
+    vec3 grain=fract(floor(local*1.6)*vec3(.1031,.1137,.13787));
+    grain+=dot(grain,grain.yzx+19.19);
+    float fleck=fract((grain.x+grain.y)*grain.z)-.5;
+    vec3 reflected=vec3(.12,.066,.018)*smoothstep(.45,.94,-n.y);
+    c+=shading*(vec3(.003,.016,.034)+sky*(vec3(.035,.044,.052)+sunlight*vec3(.101,.067,.029))+reflected*.51+fleck*.031);
+    c=mix(c,vec3(1.,.76,.39),shading*rim*(.5+.33*sunlight+.31*fleck));
+  }
   if(id==2)c=expression(c);
   if(id>10)id=id==11?3:9;
   if(layer==1)c=vec3(.88,.82,.70);
@@ -174,9 +202,24 @@ const outlineFS = `#version 300 es
 precision highp float;
 uniform highp sampler2D paint, depth;
 uniform float radius, seated;
+uniform float shadowOpacity;
+uniform vec2 edge;
+uniform vec3 origin;
 uniform int samples;
 out vec4 outColor;
 const vec3 ink=vec3(33,9,9)/255.;
+// 累加轮廓周围的空白方向，避免沿着扫描顺序给线条上色。
+vec4 sunEdge(ivec2 pos){
+  vec2 normal=vec2(0.);
+  for(int j=0;j<8;j++){
+    float t=float(j)*.78539816;
+    vec2 d=vec2(cos(t),sin(t));
+    ivec2 q=pos+ivec2(round(d*max(2.,radius*2.2)));
+    if(int(texelFetch(paint,q,0).a*255.+.5)%10==0)normal+=d;
+  }
+  float sun=smoothstep(.45,2.28,dot(normal,vec2(-.72,.68)));
+  return vec4(mix(vec3(.105,.080,.090),vec3(.56,.36,.19),sun),1.);
+}
 vec4 sampleAt(ivec2 pos){
   vec4 pixel=texelFetch(paint,pos,0);
   int code=int(pixel.a*255.+.5);
@@ -191,7 +234,8 @@ vec4 sampleAt(ivec2 pos){
     int other=adjacent%10;
     if(id==other)continue;
     float gap=abs(texelFetch(depth,q,0).r-z)*400.;
-    if(id==0||other==0||id==2||other==2||id==3||other==3||id==9||other==9)return vec4(ink,1.);
+    if(id==0||other==0)return shadowOpacity<0.?vec4(ink,1.):sunEdge(pos);
+    if(id==2||other==2||id==3||other==3||id==9||other==9)return vec4(ink,1.);
     // 尾根同时穿过髋部和大腿，保留两侧轮廓，不给根部画封口线。
     if(id==8||other==8){
       if((id==8?code:adjacent)/10<8)continue;
@@ -211,6 +255,21 @@ void main(){
   outColor=sampleAt(p);
   if(samples==2)
     outColor=(outColor+sampleAt(p+ivec2(1,0))+sampleAt(p+ivec2(0,1))+sampleAt(p+ivec2(1,1)))*.25;
+  if(shadowOpacity<=0.||outColor.a>=1.)return;
+  vec2 delta=(gl_FragCoord.xy-origin.xy)/origin.z;
+  if(abs(delta.x-30.)>142.||abs(delta.y+19.)>79.||any(lessThan(gl_FragCoord.xy,edge)))return;
+  // 木台前沿裁掉悬空部分。只在投影附近取样，离脚掌越远半影越宽。
+  float penumbra=origin.z*float(samples)*mix(1.7,5.2,smoothstep(24.,88.,length(delta)));
+  float coverage=0.;
+  for(int i=0;i<16;i++){
+    float a=float(i)*2.39996;
+    vec2 d=vec2(cos(a),sin(a))*sqrt((float(i)+.5)/16.);
+    ivec2 q=p+ivec2(round(d*penumbra));
+    if(int(texelFetch(paint,q,0).a*255.+.5)==250)coverage+=.0625;
+  }
+  vec2 falloff=smoothstep(edge,edge+origin.z*3.,gl_FragCoord.xy);
+  float amount=shadowOpacity*falloff.x*falloff.y;
+  outColor+=vec4(.12,.12,.19,1.)*(1.-outColor.a)*coverage*.48*amount;
 }`
 
 // 餐碗和舌头与猫共用深度缓冲，旋转到背面时由网格自然遮挡。
@@ -319,7 +378,7 @@ function makeRenderer(canvas) {
   gl.disable(gl.DITHER)
   gl.useProgram(post.id)
   gl.uniform1i(post.depth, 1)
-  return (frame, layer, camera, shading, stroke) => {
+  return (frame, layer, camera, shading, stroke, sun) => {
     const { width, height } = canvas
     const samples = width * height < 850000 ? 2 : 1
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
@@ -334,7 +393,6 @@ function makeRenderer(canvas) {
     gl.uniform3fv(mesh.center, center)
     gl.uniform3fv(mesh.eyes, frame.pupils)
     gl.uniform2fv(mesh.expressionParams, frame.expression)
-    gl.uniform3fv(mesh.camera, scaleBy(camera, samples))
     gl.uniform2f(mesh.size, w, h)
     gl.uniform2fv(mesh.props, frame.props)
     gl.uniform1f(mesh.flutter, frame.flutter)
@@ -342,6 +400,15 @@ function makeRenderer(canvas) {
     gl.uniform1i(mesh.layer, layer)
     gl.uniform1f(mesh.shading, shading)
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, triangles)
+    gl.uniform1i(mesh.veranda, !!sun)
+    if (sun?.opacity > 0) {
+      gl.uniform1i(mesh.castShadow, 1)
+      gl.uniform3f(mesh.camera, camera[0] * samples, sun.ground * samples, camera[2] * samples)
+      gl.drawElements(gl.TRIANGLES, idx.length, gl.UNSIGNED_SHORT, 0)
+      gl.uniform1i(mesh.castShadow, 0)
+    }
+    if (sun) gl.uniform1f(mesh.time, sun.time)
+    gl.uniform3fv(mesh.camera, scaleBy(camera, samples))
     if (layer === 1) {
       gl.enable(gl.POLYGON_OFFSET_FILL)
       gl.polygonOffset(1, 1)
@@ -359,6 +426,11 @@ function makeRenderer(canvas) {
     gl.useProgram(post.id)
     gl.uniform1f(post.radius, layer === 3 ? stroke * camera[2] * samples * .5 : 0)
     gl.uniform1f(post.seated, frame.seated)
+    gl.uniform1f(post.shadowOpacity, sun?.opacity ?? -1)
+    if (sun) {
+      gl.uniform3f(post.origin, camera[0], sun.ground, camera[2])
+      gl.uniform2f(post.edge, sun.high ? width * deck.left : 0, sun.high ? height * (deck.floor + deck.top - deck.depth) : 0)
+    }
     gl.uniform1i(post.samples, samples)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
   }

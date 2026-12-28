@@ -253,8 +253,6 @@ dialog.comparison { width: min(94vw, 94dvh, 960px); padding: clamp(16px,2.4vw,28
 }
 
 #stage.ledge, #stage.ledge:active { cursor: pointer }
-#stage.ledge::before { opacity: .28 }
-#stage.ledge .bottom { z-index: 1 }
 #actions.expanded { grid-template-columns: repeat(12,minmax(0,1fr)); gap: 6px }
 #actions.expanded button { font-size: 13px; padding: 9px 0; border-radius: 12px }
 #actions.expanded button[aria-pressed="true"]::before { width: 4px; height: 4px; top: 5px; right: 6px }
@@ -275,23 +273,27 @@ dialog.comparison { width: min(94vw, 94dvh, 960px); padding: clamp(16px,2.4vw,28
 #stage.life:active { cursor: crosshair }
 #stage.life.petting { cursor: grab }
 #stage.life.petting:active { cursor: grabbing }
-#stage.life::before { display: none }
+#stage:is(.life,.ledge)::before { display: none }
 #room { position: absolute; inset: 0; width: 100%; height: 100% }
 #stage:not(.life) #heart { display: none }
 #heart { height: auto; position: absolute; width: clamp(19px, 4%, 32px); opacity: 0; fill: #e96852; stroke: #fff4dc; stroke-width: 1.65; pointer-events: none }
-.life #status { background: #fffaf0e6; padding: 0 12px; border-radius: 24px; margin: 0; color: #674b35 }
-.life .bottom { z-index: 1 }
-.life #hint { color: #76573a; left: auto; transform: none; right: 0 }
+:is(.life,.ledge) #status { background: #fffaf0e6; padding: 0 12px; border-radius: 24px; margin: 0; color: #674b35 }
+:is(.life,.ledge) .top { top: clamp(12px, 1.8vh, 16px) }
+:is(.life,.ledge) .bottom { z-index: 1 }
+:is(.life,.ledge) #hint { color: #fffaf0; font-weight: 500; text-shadow: 0 1px 4px #291c0a, 0 1px 10px #291c0a; left: auto; transform: none; right: 0 }
+:is(.life,.ledge) .key { padding: 6px 10px; background: #fffaf0e6; border-radius: 10px }
+.life #spot { background: #fffed7; border-color: #ff7e2e; box-shadow: 0 0 6px 1px #f65c14, 0 0 15px 5px #ff9d45b0 }
+.life #spot.hit { background: white; box-shadow: 0 0 0 10px #ff962c54, 0 0 20px 6px #ffad39 }
 #moods button[data-mood="impatient"] { flex: 1.25 }
 @media (max-width:1100px) {
-  .life .bottom:has(#orbit) #hint { display: inline; font-size: 11px }
+  :is(.life,.ledge) .bottom:has(#orbit) #hint { display: inline; font-size: 11px }
 }
 @media (max-width:370px) {
   #actions.expanded { gap: 3px }
   #actions.expanded button { font-size: 11px }
   #moods button { font-size: 12px }
-  .life .bottom:has(#orbit) #hint { max-width: 102px; white-space: normal; text-align: right }
+  :is(.life,.ledge) .bottom:has(#orbit) #hint { max-width: 102px; white-space: normal; text-align: right }
 }
 
 #moods .current:disabled { opacity: 1; color: var(--accent); background: #fffefa; box-shadow: 0 1px 3px #63462620; font-weight: 600 }
-.life .ground { background: radial-gradient(ellipse at 50% 52%, #784c3375, #825d4233 55%, #8a5c3800 72%) }
+:is(.life,.ledge) .ground { background: radial-gradient(ellipse, #221821ab, #2c203453 43%, transparent 71%); box-shadow: none }

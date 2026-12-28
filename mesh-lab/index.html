@@ -41,7 +41,7 @@
     <section class="studio" aria-label="动作预览">
       <div id="stage" tabindex="0" aria-label="黑猫预览，左右拖动或按方向键旋转，上下拖动调整俯仰，空格暂停或播放">
         <div class="scene">
-          <img id="room" hidden src="room.svg" alt="">
+          <img id="room" hidden src="veranda.webp" alt="">
           <canvas id="scenery" hidden></canvas>
           <div class="ground"></div>
           <div id="spot"></div>
@@ -182,7 +182,7 @@
     <p>播放「端坐」，关掉「转台」，拖到侧面再选「站立」。猫会沿原来的朝向起身。切回「陪伴」等它去散步，放慢速度看它怎样转身。头和肩先转，腰和后腿接着跟上。前后爪交替落地，最后一次换脚直接接到散步的第一步。</p>
     <p>选「追光」，用 0.25× 播放。等猫快拍到光点，点「移到身后」。眼睛和头先转，内侧后爪短暂撑地，肩胛带着前腿换步，脊柱弯成弧，髋和尾尖依次跟上。再试试把光点移到它肚子下面，看它怎么退步让出拍爪的空间。试着暂停并叠加骨骼，逐帧看肩和髋朝向的夹角先变大再缩小。接近目标后，前爪快拍两下，悬停片刻再按住，碰到光点时光圈才亮。</p>
     <h3>06　跳上去和跳下来有什么不同？</h3>
-    <p>在「陪伴」里把光点从地板拖到右侧有爪印的绿垫上。把光点移到猫正前方的地板，再试试左侧远处。两次的起跳点、朝向和落点会跟着变。准备时可以改道，蹬地后它会先落稳再追。</p>
+    <p>在「陪伴」里把光点从地板拖到右侧阳光下的木台上。把光点移到猫正前方的地板，再试试左侧远处。两次的起跳点、朝向和落点会跟着变。准备时可以改道，蹬地后它会先落稳再追。</p>
     <p>选「跳高台」，按播放看自动往返。点右边的木台或左边的地面，也可以用左右方向键选落点。猫会在那里等你。再次选择「跳高台」就能恢复自动往返。</p>
     <p>打开「叠加骨骼」，把速度调到 0.25×。上跳先蓄力，前腕先抬高，越过台沿再伸出去。下跳时先低头找地面，前爪探出去，后脚留在台上多撑一下。在前爪碰到木台时暂停，逐帧看爪垫和台沿的距离。前掌留在落点，身体继续往前，肩肘先弯，后掌踩稳后髋部再下沉。</p>
     <h3>07　近看三个小动作</h3>
@@ -193,8 +193,11 @@
     <p>用 0.25× 看「开心」时怎样眯眼。两条弧线固定在眼角，上眼睑移动得多，下眼睑只轻轻抬起。完全闭上时，留下的弧线仍有整只眼睛的宽度。</p>
     <h3>09　它在盯什么？</h3>
     <p>在「陪伴」里点一下猫前方的地板。它会先盯住光点，再压低肩膀扑过去。看眼睛里那圈浅色，锁定时变窄，拍到后又慢慢变宽。着色器分别控制黑瞳的大小和位置，所以眼眶能留在原处。</p>
-    <p>按住空地来回拖，趁它抬爪时移开光点。连续扑空，它会先甩尾，接着才生气。松手让它拍到，或划过头顶哄哄它。停下来一会儿，它会自己巡视、洗脸，轮流在高台和地毯睡觉。画布获得焦点后，按 M 摸头，左右方向键逗猫，上下方向键把光点移到高台或地板。</p>
-    <p class="ref"><a href="mascot.blend" download>下载 Blender 模型</a> · <a href="../motion-lab/index.html">对比距离场版</a>。技术参考 <a href="https://github.com/brocketdesign/cat-cursor" target="_blank" rel="noreferrer">Cat Cursor ↗</a> 和 <a href="https://web.cs.ucdavis.edu/~neff/papers/CAT_MiG.pdf#page=6" target="_blank" rel="noreferrer">家猫动画论文 ↗</a>，造型来自 <a href="../base/mascot-rig.svg">ArtifactFlow 黑猫原画</a>。</p>
+    <p>按住空地来回拖，趁它抬爪时移开光点。连续扑空，它会先甩尾，接着才生气。松手让它拍到，或划过头顶哄哄它。停下来一会儿，它会自己巡视、洗脸，轮流在高台和地板睡觉。画布获得焦点后，按 M 摸头，左右方向键逗猫，上下方向键把光点移到高台或地板。</p>
+    <h3>10　猫怎么走进画里？</h3>
+    <p>「陪伴」和「跳高台」里的木廊先在 Blender 里搭好，正交相机决定木台在画面里的位置。根据这个构图画出森林、木纹和树影，再把绘景从相机方向投回模型。机位固定，浏览器只需加载一张渲染好的背景图。</p>
+    <p>用 0.25× 播放「跳高台」，留意耳尖的暖光和木板上的影子。显卡把猫当前的网格沿光线投到脚下，尾巴一动，影子也跟着变。腾空时影子变淡，落到木台上时，影子会在台沿收住。</p>
+    <p class="ref"><a href="mascot.blend" download>下载黑猫模型</a> · <a href="veranda.blend" download>下载木廊场景</a> · <a href="../motion-lab/index.html">对比距离场版</a>。技术参考 <a href="https://github.com/brocketdesign/cat-cursor" target="_blank" rel="noreferrer">Cat Cursor ↗</a> 和 <a href="https://web.cs.ucdavis.edu/~neff/papers/CAT_MiG.pdf#page=6" target="_blank" rel="noreferrer">家猫动画论文 ↗</a>，造型来自 <a href="../base/mascot-rig.svg">ArtifactFlow 黑猫原画</a>。</p>
     </section>
   </dialog>
 </body>

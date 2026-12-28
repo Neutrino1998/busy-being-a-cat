@@ -1,7 +1,5 @@
 // 陪伴和追光使用同一套追逐、落爪与情绪反馈。所有时间都来自仿真步，暂停时一起停。
 const angryAfter = 3.8
-// room.svg 的绿垫占画面横向 57% 到 97%。高度是相对于地板原点的屏幕偏移。
-const deck = { left: .57, right: .97, top: .215, depth: .07 }
 class Companion {
   constructor(room, savedMood) {
     this.savedMood = savedMood
@@ -116,7 +114,7 @@ class Companion {
   placeLight() {
     const { x, y, high } = this.target
     if (!high) {
-      // 右侧的地板在柜子前面，不能把光点投进抽屉。
+      // 右侧的地板在木台前面，不能把光点投到台板下方。
       const [px, py, pz] = tapPoint(paw)
       const room = (py * cos(chaseView) - (Math.hypot(px, pz) + 24) * sin(chaseView)) * chaseSize()
       const limit = 1 + (room / spotRange() - 1) * ease(x, -.14, .22)
@@ -152,7 +150,7 @@ class Companion {
     return this.high && this.state !== 'wander'
   }
 
-  // 先把两层的屏幕坐标还原到同一张俯视图。z 朝观察者，柜子前沿正下方是地板原点。
+  // 先把两层的屏幕坐标还原到同一张俯视图。z 朝观察者，木台前沿正下方是地板原点。
   route(origin) {
     const size = chaseSize(), depth = size * sin(chaseView)
     const left = (deck.left - .5) * width / size, right = (deck.right - .5) * width / size
@@ -162,7 +160,7 @@ class Companion {
     const floor = !this.high ? origin : play ? spot : this.stroll()
     const pawHeight = this.high && play ? tapPoint(paw)[1] * cos(chaseView) * size : 0
     const outside = [floor[0] / size, front + (pawHeight - floor[1]) / depth]
-    // 刚在柜前转过身时，重心可能还压在台沿的投影内。沿离它最近的边让出蹬地空间。
+    // 刚在台前转过身时，重心可能还压在台沿的投影内。沿离它最近的边让出蹬地空间。
     if (outside[0] > left && outside[1] < front) {
       if (outside[0] - left < front - outside[1]) outside[0] = left
       else outside[1] = front
@@ -171,7 +169,7 @@ class Companion {
     let inside = support([pad[0] / size, (deck.top * height - pad[1]) / depth])
     if (this.high) inside = support(add(inside, scaleBy(unit(difference(outside, inside)), 41)))
 
-    // 宽屏时先在台上多走几步，避免从柜子最远处一跃横跨整个台面。
+    // 宽屏时先在台上多走几步，避免从木台最远处一跃横跨整个台面。
     const near = support(outside)
     inside = mix(near, inside, min(1, 54 / max(1, Math.hypot(...difference(inside, near)))))
 
@@ -245,7 +243,7 @@ class Companion {
     }
   }
 
-  // 先接近起跳区域，再转向落点。距离柜子太近时向后垫步。
+  // 先接近起跳区域，再转向落点。距离木台太近时向后垫步。
   cross(dt) {
     const size = chaseSize()
     const route = this.route(position)
@@ -309,6 +307,7 @@ class Companion {
     const above = this.high ? 1 - u : u
     const level = above > 1 - edge ? 1 : 0
     this.flight = {
+      level,
       shadowY: groundY + height * (level - above) * (deck.top - deck.depth),
       opacity: (1 - .94 * arc) * ease(Math.abs(above - (1 - edge)), 0, .17)
     }

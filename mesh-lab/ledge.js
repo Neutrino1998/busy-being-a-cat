@@ -1,10 +1,11 @@
-// 高台的世界坐标以地面中央为原点。落点刷新只改变下一程，不在半空倒放。
-const shelf = { left: 18, top: 62 }
+// 正交木廊的两层落点。floor 从下往上量，top 是台面中心相对地板的高度。
+const deck = { floor: .325, left: .57, right: .97, top: .215, depth: .07 }
 const turnStart = .26, turnEnd = 1.08
 // 前掌触地时身体还在落点后方。肩肘折起，躯干前移，刚好抵消前掌收回的距离。
 const landingReach = land => 20 * (1 - ease(land, -.045, .112))
-const ledgeCanvas = document.getElementById('scenery')
-const ledgeScale = () => min(width / 390, (height - 76) / 224)
+const scenery = document.getElementById('scenery')
+// 台上的猫要给竖起的尾尖和工具栏留出余量。
+const verandaScale = () => min(width / 360, height / 328, max(1, height * (1 - deck.floor - deck.top) - 58) / 126)
 
 class Ledge {
   constructor() {
@@ -48,16 +49,17 @@ class Ledge {
   // 独立演示沿画面横轴往返。陪伴只复用腾空和落脚的时序，路线由房间决定。
   frame(elapsed = this.elapsed) {
     const up = !this.high, dir = up ? 1 : -1
-    const start = up ? -109 : 85, end = up ? 85 : -109
-    const edge = up ? -61 : 58
+    const start = up ? -127 : 67, end = up ? 67 : -127
+    const edge = up ? -79 : 40
     const { p, approach, u, arc, land, remaining } = this.motion(elapsed, [0, 0, dir * (edge - start)])
+    // 水平位移相对台沿，垂直位移拆成两层之间的插值和额外的腾空高度。
     const x = start + (edge - start) * approach + (end - edge) * u - dir * remaining
-    const y = shelf.top * (up ? u : 1 - u) + (up ? 32 : 17) * arc
+    const y = (up ? 32 : 17) * arc
     const turn = land > turnStart
       ? turningPose(p, { delta: -dir * 2.82, gaze: 0 }, clamp((land - turnStart) / (turnEnd - turnStart), 0, 1))
       : { p, center: 0, bend: 0 }
     const facing = dir * (1.25 + .32 * approach) + turn.center
-    return { x, y, facing, p: turn.p, bend: turn.bend, shadow: x < shelf.left ? 0 : shelf.top, air: arc }
+    return { x, y, facing, p: turn.p, bend: turn.bend, level: up ? u : 1 - u, air: arc }
   }
   motion(elapsed = this.elapsed, stride = [0, 0, 0]) {
     const up = !this.high
@@ -131,59 +133,32 @@ class Ledge {
   }
 }
 
-// 与角色共用正交比例。背景完全由画布路径生成，木台顶面就是爪垫的目标高度。
-function drawLedge(scale) {
-  const c = ledgeCanvas.getContext('2d')
-  const s = scale * ratio
-  c.setTransform(s, 0, 0, -s, width * ratio / 2, height * ratio * .76)
-  c.clearRect(-width / scale, -height / scale, width * 2 / scale, height * 2 / scale)
-  const path = (d, color, outline = 0) => {
-    const shape = new Path2D(d)
-    c.fillStyle = color
-    c.fill(shape)
-    if (outline) {
-      c.strokeStyle = '#5b3c30'
-      c.lineWidth = outline
-      c.stroke(shape)
-    }
+// 只更新空气里的浮尘和落点提示，静态绘景不需要逐帧重画。
+function drawVeranda(scale, climbing) {
+  const c = scenery.getContext('2d')
+  const t = climbing ? ledge.clock : companion.clock
+  c.setTransform(ratio, 0, 0, ratio, 0, 0)
+  c.clearRect(0, 0, width, height)
+  c.fillStyle = '#ffefb2'
+  for (let i = 1; i <= 45; i++) {
+    const phase = t * (.45 + i % 5 * .09) + i * 17
+    const x = (.12 + (i * .317 % .76) + .026 * sin(phase)) * width
+    const y = (.07 + (i * .243 % .56) + .045 * cos(phase * .62)) * height
+    c.globalAlpha = .62 * (.5 + .5 * sin(phase))
+    c.beginPath()
+    c.arc(x, y, .65 + (i % 4) * .32, 0, TAU)
+    c.fill()
   }
-  c.lineJoin = c.lineCap = 'round'
-  c.save()
-  c.clip(new Path2D('M-134 5V100a79 79 0 0 0 158 0V5Z'))
-  const sky = c.createLinearGradient(0, 5, 0, 180)
-  sky.addColorStop(1, '#cfe3dc')
-  sky.addColorStop(.1, '#fff0c8')
-  c.fillStyle = sky
-  c.fillRect(-140, 0, 175, 186)
-  c.beginPath()
-  c.arc(-87, 122, 22, 0, TAU)
-  c.fillStyle = '#fff9de'
-  c.fill()
-  path('M-144 65Q-112 107 -63 72T34 92V0H-144Z', '#c3d3b7')
-  path('M-145 74Q-88 30 -43 57T37 64V0H-145Z', '#93b3a1')
-  path('M-140 37Q-55 52 33 30V0H-140Z', '#7c9c89')
-  c.restore()
-  c.strokeStyle = '#dac5a3'
-  c.lineWidth = 3
-  c.stroke(new Path2D('M-134 3V100a79 79 0 0 0 158 0V3M-55 3V179M-134 99H24'))
-  c.fillStyle = '#ecdbc1'
-  c.fillRect(-width / scale, -height / scale, 2 * width / scale, height / scale)
-  c.fillStyle = '#c5a47e'
-  c.fillRect(-width / scale, -2, 2 * width / scale, 2)
-  path('M26 0V58H156V0Z', '#c48b5b', 1.8)
-  path('M27 46V56H155V46Z', '#a66d47')
-  path('M32 6V40H150V6Z', '#d79e6d', 1.2)
-  path('M80 34Q91 21 102 34Z', '#865132', 1.2)
-  path('M18 56Q18 63 24 63H158Q164 63 164 56V54Q164 50 159 50H23Q18 50 18 54Z', '#f3ca8e', 2)
-  c.fillStyle = '#ffdda8'
-  c.fillRect(24, 58, 133, 4)
+  c.globalAlpha = 1
+  if (!climbing || ledge.elapsed !== null || ledge.target === ledge.high) return
   const high = ledge.target
-  if (ledge.elapsed === null && high !== ledge.high) {
-    const x = high ? 84 : -97
-    const y = (high ? shelf.top : 0) + 10 + 2 * sin(6 * ledge.clock)
-    c.save()
-    c.translate(x, y)
-    path('M0 9Q1 2 8 0Q1 -2 0 -9Q-1 -2 -8 0Q-1 2 0 9', '#ffdd78', 1.3)
-    c.restore()
-  }
+  const x = width * deck.left + (high ? 67 : -127) * scale
+  const y = height - floorY() - (high ? height * deck.top : 0) - (10 + 2 * sin(6 * t)) * scale
+  c.translate(x, y)
+  c.scale(scale, scale)
+  c.strokeStyle = '#9a5329'
+  c.lineWidth = 1.1
+  const glint = new Path2D('M0 9Q1 2 8 0Q1 -2 0 -9Q-1 -2 -8 0Q-1 2 0 9')
+  c.fill(glint)
+  c.stroke(glint)
 }
