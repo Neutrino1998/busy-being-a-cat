@@ -6,7 +6,7 @@ const cycle = p => p - Math.floor(p)
 // 控制轨迹和反解骨架共用相同的尺寸。
 const neckLength = 35, frontPawLength = 6, hindPawLength = 5.8
 const frontSegments = [17.2, 19.4], hindSegments = [16.3, 17.5]
-const sleepingHipYaw = 1.52
+const sleepingHipYaw = .78
 
 // 支撑期以恒速把脚送向身后，摆动期先折腕再蹬伸。前后掌的着地时刻错开。
 const walkHz = 1.18, runHz = 2.38
@@ -98,6 +98,7 @@ function solvePose(control) {
 }
 
 const activities = {}, moods = {}
+const idleSit = (action, reaction) => action === 'sit' && moods.sit && (!reaction || reaction.state === 'wait')
 
 // 每一组目标都在猫身上定义，只有换动作才重置本地时间。
 function controls(action, time, phase, look, turn, focus) {
@@ -123,7 +124,7 @@ function controls(action, time, phase, look, turn, focus) {
   const follow = curious ? glance(idle - .14) : look[0]
   const tilt = curious ? hold(idle, 1, 1.52, 2.08, 2.72) : 0
   const flick = hold(idle, 3.12, 3.2, 3.23, 3.41) + .55 * hold(idle, 3.48, 3.56, 3.58, 3.72)
-  // 尾尖偶尔抬起，落地更快，第二拍更轻。
+  // 坐姿衍生动作的基础尾姿。网格版端坐另有随情绪变化的拍地节奏。
   const tip = 8 * hold(idle, 2.68, 3.02, 3.06, 3.19) + 4 * hold(idle, 3.26, 3.43, 3.46, 3.58)
   const pose = {
     hip: [-2 * lean, 20, -9],
@@ -131,7 +132,7 @@ function controls(action, time, phase, look, turn, focus) {
     chest: [-3.6 * lean, 44 + .65 * breath - 2.3 * load, 1 + 1.8 * load],
     spine: [0],
     travel: [moving ? 1 : 0],
-    tailFollow: [moving || tap ? 1 : 0],
+    keepTailLength: [moving || tap ? 1 : 0],
     head: [1.8 * follow - 2 * lean, 78 + .84 * breath + 1.3 * raise - 2 * load, 4 + 1.6 * load],
     angles: [.085 * follow, -.075 - look[1] * .09, .105 * tilt + .075 * raise - .045 * follow],
     pupils: [gaze * 1.55, look[1] * 1.4 + .5 * tilt],
@@ -139,7 +140,7 @@ function controls(action, time, phase, look, turn, focus) {
     cloth: [.55 * breath, 0],
     lift: [raise],
     bow: [bow], arch: [0],
-    tongue: [0], dish: [0], rest: [0], recline: [0, 0, 0],
+    tongue: [0], dish: [0], rest: [0, 0], recline: [0, 0, 0],
     expression: [0, 0],
     squint: [stretch ? hold(s, 1.98, 2.115, 2.72, 2.91) : 0],
     tail: [[-3, 11, -18], [-22, 8, -23], [-33, 7.2, -12], [-35, 7.4, 8], [-27, 7 + .32 * tip, 23], [-13.5 + .7 * breath, 6.6 + tip, 32.4 - .12 * tip]],
@@ -331,12 +332,14 @@ function changeStance(goal, start, rising, time) {
     const shift = (key.endsWith('R') ? .085 : 0) + (rising ? .12 : 0)
     const t = back ? ease(time, shift, shift + .34) : weight
     goal[key] = goal[key].map((joint, i) => {
-      const progress = key === 'tail' ? ease(time, rising ? 0 : .12, .46 + .04 * i) : t
+      const progress = key === 'tail' ? ease(time, rising ? 0 : .12, .6 + .012 * i) : t
       const point = mix(start[key][i], joint, progress)
       if (key === 'tail') {
         // 起立先解开爪前的尾巴，再抬尾尖。坐下按相反的轨迹贴地回收。
         const u = rising ? progress : 1 - progress
-        point[0] -= [0, 2, 6, 14, 25, 34][i] * sin(Math.PI * u)
+        // 垂尾跨到爪前时，按前后位移给侧摆留出半径，避免中途折回髋部。
+        const radius = max([0, 2, 6, 14, 25, 34][i], .6 * Math.abs(start.tail[i][2] - joint[2]))
+        point[0] -= radius * sin(Math.PI * u)
         const height = ease(u, .25, 1)
         point[1] = mix(start[key][i], joint, rising ? height : 1 - height)[1]
       }
@@ -403,7 +406,8 @@ class Animator {
   step(dt, action, gaze, turn, damping, focus, reaction, sampleTime) {
     if (action !== this.action) {
       this.changingStance = (this.action === 'sit' && action === 'stand') ||
-        (this.action === 'stand' && action === 'sit')
+        (this.action === 'stand' && action === 'sit') ||
+        (action === 'sleep' && (this.action === 'stand' || this.control.travel[0] > .5))
       this.previous = structuredClone(this.control)
       this.action = action
       this.elapsed = 0
@@ -433,8 +437,9 @@ class Animator {
       inside[1][1] += 5 * lift + 5 * load
       outside[1][1] += 6 * lift + 2 * load
     }
+    const response = activities[action]?.frequencies
     for (const key in goal) {
-      const speed = focus && key === 'angles' ? 35 : frequencies[key] || (focus || action === 'run' ? 54 : 38)
+      const speed = focus && key === 'angles' ? 35 : response?.[key] || frequencies[key] || (focus || action === 'run' ? 54 : 38)
       if (focus && key === 'tail') {
         // 扑击时近端先跟髋部，尾尖在收爪后仍会继续摆动一小段。
         goal.tail.forEach((v, i) => spring(this.control.tail[i], this.velocity.tail[i], v,
@@ -448,6 +453,14 @@ class Animator {
       const floor = focus ? 5.5 - length * unit(leg.at(-1))[1] : 6
       // 翻身时这里仍是胸廓、骨盆的局部坐标，爪子可以越过站姿的地平面。
       leg[1][1] = max(max(6, floor) - 22 * c.recline[0], leg[1][1])
+    }
+    // 胸腹落地时尾尖还在绕行。等收头接近结束，末两节才直接跟随拍地轨迹。
+    const weight = idleSit(action, reaction) ? ease(reaction?.age ?? this.elapsed, .7, 1.25) : ease(c.rest[1], .95, 1)
+    if (weight) {
+      for (const i of [4, 5]) {
+        c.tail[i] = mix(c.tail[i], goal.tail[i], weight)
+        this.velocity.tail[i] = scaleBy(this.velocity.tail[i], 1 - weight)
+      }
     }
     for (const point of c.tail) point[1] = max(5, point[1])
     this.pose = solvePose(c)

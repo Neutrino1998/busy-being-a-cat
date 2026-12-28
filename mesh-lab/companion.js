@@ -451,7 +451,7 @@ class Companion {
       // 竖尾、展尾、再竖起，落地时直接接到追光的尾姿。
       const running = ease(jump.elapsed, .12, .51) * (1 - ease(land, -.05, .34))
       carryTail(p, this.clock, .82, this.lash, 0, { upright: .82, running, beat: this.beat })
-      p.tailFollow = [1]
+      p.keepTailLength = [1]
     }
     // 尾根随骨盆，沿纵深扑跳时向一侧展尾保持平衡。
     const sweep = jump.side * cos(facing) ** 4 * hold(jump.elapsed, .08, .5, 1.18, 1.55)
@@ -766,8 +766,9 @@ class Companion {
         return this.walk(dt, [.046 * width, -.077 * height], 'nest')
       case 'nest':
         goalAngle = .82
-        if (t > 1.42) this.enter('sleep')
-        return t < .58 ? 'stand' : 'sit'
+        if (t < .58) return 'stand'
+        this.enter('sleep')
+        return 'sleep'
       case 'sleep':
         if (!this.petting && t > 29 + 6 * sin(this.laps)) {
           this.laps++
@@ -777,7 +778,7 @@ class Companion {
       case 'wake':
         if (t < .65) return 'sit'
         if (t < 1.31) return 'stand'
-        if (t > 1.31 + (this.laps % 2 ? archDuration : 4.3)) this.enter(this.laps % 2 ? 'toBowl' : 'wander')
+        if (t > 1.31 + (this.laps % 2 ? archDuration : stretchDuration)) this.enter(this.laps % 2 ? 'toBowl' : 'wander')
         return this.laps % 2 ? 'arch' : 'stretch'
       case 'pet':
         if (!this.high && this.pat - this.rubStart >= rollAfter) {
@@ -940,7 +941,7 @@ class Companion {
     }
     if (this.watching) return '盯住叶子'
     return {
-      toBowl: '去吃饭', eat: '吃饭中', wait: '等你摸摸', wander: '四处逛逛', look: '竖起耳朵', wash: '舔爪洗脸', scratch: '挠挠耳朵', bed: '去找睡窝',
+      toBowl: '去吃饭', eat: '吃饭中', wait: '等你摸摸', wander: '四处逛逛', look: '竖起耳朵', wash: '舔爪洗脸', scratch: '挠痒痒', bed: '去找睡窝',
       nest: '准备趴下', sleep: '打盹中', wake: '伸个懒腰', pet: '蹭蹭你的手', proud: '得意洋洋', belly: '翻肚皮'
     }[this.state]
   }

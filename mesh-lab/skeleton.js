@@ -9,23 +9,37 @@ function transport(x, from, to) {
   return unit(difference(x, scaleBy(add(from, to), dot(x, to) / max(.0001, 1 + dot(from, to)))))
 }
 
-function tailPath(p, pelvis, follow) {
-  // 行动时尾根固定在骨盆的局部坐标系。修正量沿尾巴衰减，尾尖保留惯性和收尾轨迹。
-  const mount = add(pelvis.origin, orient(pelvis.axes, [0, -11, -7]))
-  const offset = difference(mount, p.tail[0])
-  const points = p.tail.map((v, i) => add(v, scaleBy(offset, follow * (1 - smooth(i / (p.tail.length - 1))))))
-  const guide = spline(points, 9, 1)
+function tailPath(p, pelvis, thickness) {
+  // 两条链从同一个髋部关节向两端生长。第一节延续脊柱切线，后面的骨节才开始转弯。
+  const root = pelvis.origin
+  const pivot = add(root, scaleBy(pelvis.axes[1], -6))
+  const anchor = add(root, scaleBy(pelvis.axes[1], -11))
+  const offset = difference(anchor, p.tail[0])
+  // 贴地盘尾时保留爪边的控制点，起身后让近端随骨盆移动。
+  const free = 1 - clamp(p.seated[0], 0, 1)
+  // 加粗时把脸前的弧线往外让出增加的半径。
+  const clearance = 9 * max(0, thickness - 1) * clamp(p.rest[0], 0, 1)
+  const points = p.tail.slice(1).map((v, i, path) => {
+    const point = add(v, scaleBy(offset, free * (1 - smooth(i / (path.length - 1)))))
+    point[1] = max(6, point[1])
+    point[2] += clearance * smooth(i / 3)
+    return point
+  })
+  const guide = spline([pivot, mix(anchor, points[0], .3), ...points], 9, 1)
   const lengths = [0]
   for (let i = 1; i < guide.length; i++) lengths.push(lengths[i - 1] + distance(guide[i], guide[i - 1]))
-  // 从跑动切换到竖尾时，按弧长恢复整条尾巴的长度。坐卧、跳台沿用各自的收尾轨迹。
-  const scale = 1 + follow * (65 / max(.0001, lengths.at(-1)) - 1)
-  return Array.from({ length: 14 }, (_, k) => {
-    const d = lengths.at(-1) * k / 13
-    let j = 1
+  // 跑动和扑跳时保留尾长。贴地盘尾时优先维持尾尖的落点。
+  const lock = clamp(p.keepTailLength[0], 0, 1)
+  const scale = 1 + lock * (73 / max(.0001, lengths.at(-1)) - 1)
+  const path = [root, pivot]
+  let j = 1
+  for (let k = 1; k <= 12; k++) {
+    const d = lengths.at(-1) * k / 12
     while (j < lengths.length - 1 && lengths[j] < d) j++
     const point = mix(guide[j - 1], guide[j], (d - lengths[j - 1]) / max(.0001, lengths[j] - lengths[j - 1]))
-    return mix(points[0], point, scale)
-  })
+    path.push(mix(pivot, point, scale))
+  }
+  return path
 }
 
 function skeleton(p, thickness = 1) {
@@ -58,28 +72,42 @@ function skeleton(p, thickness = 1) {
   const stretch = smooth(p.arch[0])
   const bend = p.bend || 0
   const bow = -.28 * (p.chest[2] - p.hip[2]) * Math.tan(bend)
+  const transverse = yaw(basis[0], sleepingHipYaw * curled)
+  const dorsal = unit(cross(difference(p.chest, p.hip), transverse))
+  // 四足支撑时尾根贴近臀峰，坐卧时收回背侧偏移，保留盘尾的落点。
+  const spineOffset = 15
+  const ridge = scaleBy(roll(dorsal, hips + .42 * curled), spineOffset - 4 * max(seat, clamp(low, 0, 1)))
+  const halfArc = 1.2, chord = 2 * sin(halfArc)
   const back = Array.from({ length: 6 }, (_, i) => {
     const t = i / 5
-    const center = mix(p.hip, p.chest, t)
+    // 蜷睡时沿圆弧等距布置椎骨，骨盆和胸廓一起朝里弯。
+    const a = (2 * t - 1) * halfArc
+    const u = t + curled * (.5 + sin(a) / chord - t)
+    const arc = curled * (cos(a) - cos(halfArc)) / chord
+    const center = add(mix(p.hip, p.chest, u), ridge)
+    center[0] += arc * (p.chest[2] - p.hip[2])
+    center[2] -= arc * (p.chest[0] - p.hip[0])
     // 坐下时骨盆段接近直立，大腿和折回的后掌藏在臀侧。
     center[1] += sitting * [-3.5, -1.9, -1, -.4, -.2, 0][i]
     center[2] += sitting * [.8, -1, -1.3, -.9, -.3, 0][i]
-    return add(center, scaleBy([1.8 * curled + bow, p.spine[0] - .55 * curled, -6.4 * curled], 4 * t * (1 - t)))
+    return add(center, scaleBy([bow, p.spine[0] - .55 * curled, 0], 4 * t * (1 - t)))
   })
-  const chest = chain('Spine', null, back, yaw(basis[0], 1.46 * curled), i => [
-    1 + sitting * [.53, .72, .58, .32, .14][i] + .35 * curled,
+  // 从第一段椎骨的中点确定横轴，避免转髋时横轴与脊柱平行而翻面。
+  const acrossHip = yaw(transverse, (1 - 1 / (back.length - 1)) * halfArc * curled)
+  const chest = chain('Spine', null, back, acrossHip, i => [
+    1 + sitting * [.53, .72, .58, .32, .14][i],
     1 + sitting * [.12, .21, .16, .02, -.04][i] - [.18, .09, .15, .23, .26][i] * curled
   ])
   // 拱背时让胸腹截面保持厚度，减少内侧随脊柱翻折。
   if (stretch) {
     for (let i = 0; i < 5; i++) {
       const axes = all['Spine' + i].axes
-      const depth = [.89, 1.08, 1.16, 1.08, .89][i]
-      axes[2] = mix(axes[2], [0, -depth, 0], .68 * stretch)
+      const depth = [1.04, 1.23, 1.19, 1.23, 1.02][i]
+      axes[2] = mix(axes[2], [0, -depth, 0], .74 * stretch)
     }
   }
-  const nape = add(mix(p.chest, p.head, .5), [0, 2 * moving, -4 * moving])
-  chain('Neck', chest, [p.chest, nape, p.head], basis[0])
+  const nape = add(mix(p.chest, p.head, .5), [4 * curled, 2 * moving, -4 * moving])
+  chain('Neck', chest, [back.at(-1), nape, p.head], basis[0])
   // 蜷睡时脸颊陷入肩窝。头、两耳沿同一轴心收小，保持眼角与耳根的相对位置。
   const headScale = 1 - .15 * curled
   const face = basis.map(v => scaleBy(yaw(pitch(roll(pitch(v, nod), tilt), -.32 * low), pan), headScale))
@@ -123,7 +151,13 @@ function skeleton(p, thickness = 1) {
       bone.axes = bone.axes.map(v => roll(v, twist))
     }
   }
-  const tail = tailPath(p, all.Spine0, clamp(p.tailFollow[0], 0, 1))
+  // 脊柱靠近背部，控制躯干截面的中心仍在骨骼腹侧。扭转时补回截面中心的偏移。
+  for (let i = 0; i < 5; i++) {
+    const bone = all['Spine' + i]
+    const center = difference(bone.origin, ridge)
+    bone.skinOrigin = difference(center, scaleBy(bone.axes[2], spineOffset))
+  }
+  const tail = tailPath(p, all.Spine0, thickness)
   chain('Tail', 'Spine0', tail, transport(basis[0], [0, 0, -1], unit(difference(tail[1], tail[0]))),
     () => [thickness, thickness])
 
@@ -167,7 +201,7 @@ function palette(bind, pose) {
     const now = cur.axes.slice()
     now[1] = scaleBy(unit(now[1]), distance(cur.origin, cur.end) / length)
     const columns = basis.map((_, j) => orient(now, axes.map(v => v[j])))
-    const offset = difference(cur.origin, orient(columns, origin))
+    const offset = difference(cur.skinOrigin || cur.origin, orient(columns, origin))
     for (let j = 0; j < 3; j++)data.set(columns[j], 16 * i + j * 4)
     data.set([...offset, 1], 16 * i + 12)
   })

@@ -255,7 +255,8 @@ void main(){
   if(layer==2)c=influence*(.82+.18*band);
   if(layer==4)c=vec3(.31,.20,.13);
   // Alpha 的个位标记部位，剩余位保存沿骨链的位置，用来收住肩根和尾根的线。
-  color=vec4(c,(float(id)+10.*min(floor(info.y*3.),24.))/255.);
+  float along=id==8?24.*smoothstep(4.,6.,info.y):min(info.y*3.,24.);
+  color=vec4(c,(float(id)+10.*floor(along))/255.);
 }`
 
 const quadVS = `#version 300 es
@@ -298,6 +299,7 @@ vec4 sampleAt(ivec2 pos){
   if(radius<.01||code==251)return surface;
   float z=texelFetch(depth,pos,0).r;
   vec4 line=painted?vec4(.126,.061,.052,1.):vec4(ink,1.);
+  float tailInk=0.;
   for(int j=0;j<8;j++){
     float t=float(j)*.78539816;
     ivec2 q=pos+ivec2(round(vec2(cos(t),sin(t))*radius));
@@ -307,9 +309,14 @@ vec4 sampleAt(ivec2 pos){
     float gap=abs(texelFetch(depth,q,0).r-z)*400.;
     if(id==0||other==0)return painted?vec4(.14,.12,.13,1.):vec4(ink,1.);
     if(id==2||other==2||id==3||other==3||id==9||other==9)return line;
-    // 尾根同时穿过髋部和大腿，保留两侧轮廓，不给根部画封口线。
+    // 尾根与髋部重合的地方逐渐收墨，保留外轮廓。
     if(id==8||other==8){
-      if((id==8?code:adjacent)/10<8)continue;
+      float strength=float((id==8?code:adjacent)/10)/24.;
+      if(strength>=1.)return line;
+      if(strength<=tailInk)continue;
+      ivec2 tip=pos+ivec2(round(vec2(cos(t),sin(t))*radius*sqrt(strength)));
+      if(int(texelFetch(paint,tip,0).a*255.+.5)%10!=id)tailInk=strength;
+      continue;
     }else if(id==1||other==1){
       int limb=id==1?other:id;
       float along=float((id==1?adjacent:code)/10)/3.;
@@ -319,7 +326,7 @@ vec4 sampleAt(ivec2 pos){
     }
     return line;
   }
-  return surface;
+  return mix(surface,line,tailInk);
 }
 void main(){
   ivec2 p=ivec2(gl_FragCoord.xy)*samples;

@@ -20,8 +20,14 @@ MOTION = ROOT.parent / 'motion-lab'
 def rest_pose():
     js = '\n'.join(path.read_text() for path in
                    [MOTION / 'math.js', MOTION / 'motion.js', ROOT / 'skeleton.js'])
-    # Keep the bind frame orthogonal. The small idle head tilt is animated in the player.
-    js += '\nconst p=new Animator("stand").pose; p.angles=[0,0,0]; console.log(JSON.stringify(skeleton(p)))'
+    # Bind the tail straight so uncoiling it doesn't scallop the inside of the bend.
+    js += """
+    const p = new Animator('stand').pose
+    p.angles = [0, 0, 0]
+    const hip = skeleton(p).Spine0
+    p.tail = p.tail.map((_, i) => add(hip.origin, scaleBy(hip.axes[1], -11 - i * 13.6)))
+    console.log(JSON.stringify(skeleton(p)))
+    """
     return json.loads(subprocess.check_output(['node', '-e', js]))
 
 
@@ -45,6 +51,9 @@ def armature():
         b.align_roll(blender(ref['axes'][2]))
         if ref['parent']:
             b.parent = data.edit_bones[ref['parent']]
+            # Spine0 and Tail0 share their heads and point in opposite directions.
+            if key.startswith('Tail') and key != 'Tail0':
+                b.use_connect = True
     bpy.ops.object.mode_set(mode='OBJECT')
     data.display_type = 'STICK'
     return obj
@@ -251,7 +260,8 @@ elif __name__ == '__main__':
     fur, cloth = material('Charcoal', '2d2927'), material('Cinnamon', 'ac7752')
     ink, cream, pupil = material('Outline', '210b09'), material('Ivory', 'fff5df'), material('Pupil', '211f1d')
     torso()
-    tube('Neck', [16,16,15], 1, 24)
+    # Taper the buried end at the dorsal spine joint so it stays inside the chest.
+    tube('Neck', [3,16,15], 1, 24)
     for i, side in enumerate('LR'):
         tube('Arm'+side, [11.5,10.6,9.3,8.3,7.4,6.7,6.35], 4+i)
         tube('Leg'+side, [13.5,13.5,12.5,10.8,8,7.5,7,6.3,6], 6+i)
