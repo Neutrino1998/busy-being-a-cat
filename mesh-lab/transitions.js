@@ -69,7 +69,7 @@ Animator.connect = (start, action, focus, reaction) => {
   const flip = belly && rolled > .01 ? phaseAt(rollDepth, rolled, .06, 1.45) : 0
 
   // 洗脸、招手、挠痒先撤爪。吃饭和深伸展先抬胸，让下一步有地方落脚。
-  const paw = max(start.foreR[1][1], start.hindR[1][1])
+  const paw = max(start.foreL[1][1], start.foreR[1][1], start.hindR[1][1])
   const clear = max(ease(paw, 20, 55), ease(64 - start.head[1], 7, 25), start.bow[0], start.arch[0])
   // 短拱背和完整伸展共用前半段，换动作时沿用已经蹬起的高度。
   const stretching = (action === 'stretch' || action === 'arch') && start.arch[0] > .03 && start.bow[0] < .02
@@ -98,12 +98,12 @@ Animator.connect = (start, action, focus, reaction) => {
   const blend = max(supported ? .15 : direct, .65 * extended, .64 * sweep)
   const duration = max(end, delay + direct, swing ? end + .48 : 0, blend)
   const rate = reaction?.state === 'play' ? 1.48 : 1
-  const alignPose = mirroredRoll(start, action) ? mirrorBelly : null
+  const alignPose = mirroredRoll(start, action) ? mirrorPose : null
   const recoverPose = t => {
     if (waking) return wakePose(start, folded, t)
     if (unrolling) {
       const p = activities.belly(min(7.34, release + t / .86))
-      if (rolledLeft(start)) mirrorBelly(p)
+      if (rolledLeft(start)) mirrorPose(p)
       return p
     }
     if (!recover) return start
@@ -123,9 +123,8 @@ Animator.connect = (start, action, focus, reaction) => {
         p[key][2] = mix(start[key][2], home[i][2], step)
       }
     }
-    if (paw > 20) {
-      const leg = start.hindR[1][1] > start.foreR[1][1] ? p.hindR : p.foreR
-      leg[1][0] += 7 * sin(Math.PI * u)
+    for (const key of ['foreL', 'foreR', 'hindR']) {
+      if (start[key][1][1] > 20) p[key][1][0] += (key === 'foreL' ? -7 : 7) * sin(Math.PI * u)
     }
     return p
   }

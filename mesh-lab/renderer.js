@@ -11,6 +11,13 @@ function buildRig(p, angle, time, thickness = 1, blend = 1, elevation = .038) {
     bounds[3] = max(bounds[3], a[1] + 9, b[1] + 9)
     return [a, b]
   })
+  if (p.toy[2] > .1) {
+    const [x, z, r] = p.toy
+    const [cx, cy] = project([x, r, z])
+    bounds[0] = min(bounds[0], cx - r)
+    bounds[1] = min(bounds[1], cy - r)
+    bounds[2] = max(bounds[2], cx + r)
+  }
   if (p.dish[0] > .1) {
     bounds[0] = min(bounds[0], mealDistance * sin(angle) - 26)
     bounds[2] = max(bounds[2], mealDistance * sin(angle) + 26)
@@ -24,7 +31,7 @@ function buildRig(p, angle, time, thickness = 1, blend = 1, elevation = .038) {
       const [x, y, z] = rig[key].end
       return [...project([x, 0, z]).slice(0, 2), y]
     }),
-    skin: palette(CAT.bind, rig), view: basis.map(project), axes: rig.Head.axes.map(v => project(unit(v))),
+    skin: palette(CAT.bind, rig), toy: p.toy, view: basis.map(project), axes: rig.Head.axes.map(v => project(unit(v))),
     contact: ease(max(p.rest[0], p.recline[0]), .03, .24), head, headScale: Math.hypot(...rig.Head.axes[0]), bones, bounds,
     clothContacts: [...p.chest, ...rig.ArmL0.origin, ...rig.ArmR0.origin],
     flutter: clamp(.056 * p.cloth[0] - .009 * p.cloth[1], -.09, .56), props: [p.dish[0], p.tongue[0]], pupils: [...p.pupils, open], expression: p.expression, seated: p.seated[0]
@@ -96,8 +103,12 @@ void main(){
     v.yz+=drop*vec2(1.-cos(a),sin(a));
     n.yz=mat2(cos(a),-sin(a),sin(a),cos(a))*n.yz;
   }
-  if(surface.x>=15.){
-    if(surface.x==17.||props.x<.03){gl_Position=vec4(2.,2.,2.,1.);return;}
+  if(surface.x==17.){
+    if(toy.z<.1){gl_Position=vec4(2.,2.,2.,1.);return;}
+    m=mat4(1.);
+    v=v*toy.z+vec3(toy.x,toy.z,toy.y);
+  }else if(surface.x>=15.){
+    if(props.x<.03){gl_Position=vec4(2.,2.,2.,1.);return;}
     m=mat4(1.);
     if(surface.x==16.)v.y-=bowl.z*3.;
     v*=smoothstep(.03,.95,props.x);
@@ -465,7 +476,7 @@ function makeRenderer(canvas) {
     const painted = !!scene && layer === 3
     const cam = scaleBy(camera, samples)
     const bowl = scene ? scaleBy(scene.bowl, samples) : [0, 0]
-    const toy = scene ? scene.ball.screen(w, h) : [0, 0, 0]
+    const toy = scene ? scene.ball.screen(w, h) : frame.toy
     const base = painted ? scene.altitude * 10 / Math.cos(yardPitch) : 0
     const laser = scene?.laser ?? [-1, -1, 0]
     if (painted) yard.render(scene, frame, cam, bowl, toy, base, laser, w, h, fbo, idx, triangles)
@@ -489,7 +500,7 @@ function makeRenderer(canvas) {
     gl.uniform1f(mesh.baseHeight, base)
     gl.uniform3fv(mesh.bowl, [...bowl, scene?.eaten ?? frame.eaten ?? 0])
     gl.uniform3fv(mesh.toy, toy)
-    if (scene) gl.uniform3fv(mesh.seam, scene.ball.seam)
+    gl.uniform3fv(mesh.seam, scene ? scene.ball.seam : pitch([.6,.8,0], (toy[1] - 76) / 11))
     gl.uniform3fv(mesh.laser, laser)
     gl.uniform3fv(mesh.camera, cam)
     if (layer === 1) {

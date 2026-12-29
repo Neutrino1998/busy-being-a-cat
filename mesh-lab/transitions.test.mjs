@@ -7,8 +7,8 @@ import { runInNewContext } from 'node:vm'
 const scripts = ['../motion-lab/math.js', 'skeleton.js', '../motion-lab/motion.js', 'activities.js', 'transitions.js', 'companion.js']
 const source = scripts.map(path => readFileSync(new URL(path, import.meta.url), 'utf8')).join('\n')
 const scene = { structuredClone, $: () => ({ value: .75 }), wrap: a => Math.atan2(Math.sin(a), Math.cos(a)) }
-const { Animator, mirrorBelly, skeleton, palette, Companion, yaw } = runInNewContext(
-  source + '\n;({ Animator, mirrorBelly, skeleton, palette, Companion, yaw })', scene)
+const { Animator, mirrorPose, skeleton, palette, Companion, yaw, probes } = runInNewContext(
+  source + '\n;({ Animator, mirrorPose, skeleton, palette, Companion, yaw, probes })', scene)
 
 const poses = { stand: 0, sit: 0, sleep: 4, belly: 2.6 }
 
@@ -68,7 +68,7 @@ test('翻身时高尾与垂尾之间的弧长，不会缩成半截', () => {
 
 test('同姿势的抚摸直接接入，保留小院朝左翻身的方向', () => {
   const cat = new Animator('belly', 2.6)
-  mirrorBelly(cat.control)
+  mirrorPose(cat.control)
   for (const name of ['rub', 'bellyStretch', 'belly']) {
     for (let i = 0; i < 10; i++) assert.ok(play(cat, name, .1).recline[1] > 2)
   }
@@ -114,8 +114,8 @@ test('躺着伸腰时腰向腹侧反弓，后脑和两只后脚在弧线的另�
   for (const side of [1, -1]) {
     const cat = new Animator('bellyStretch')
     if (side < 0) {
-      mirrorBelly(cat.control)
-      cat.alignPose = mirrorBelly
+      mirrorPose(cat.control)
+      cat.alignPose = mirrorPose
     }
     // 起势时脸已经转向爪尖。伸到最远时检查头骨朝向，单独移动头心也能画出弧线。
     const early = skeleton(play(cat, 'bellyStretch', .75))
@@ -162,10 +162,10 @@ test('躺着伸腰时，头、胸、腰和髋的实际蒙皮始终接触地面',
   }
 })
 
-test('躺着伸腰全程，肩根到爪尖都给头部留出空间', () => {
-  const cat = new Animator('bellyStretch')
-  for (let frame = 0; frame < 216; frame++) {
-    const p = play(cat, 'bellyStretch', 1 / 30)
+function checkArmClearance(name, frames, stride) {
+  const cat = new Animator(name)
+  for (let frame = 0; frame < frames; frame++) {
+    const p = play(cat, name, stride)
     const bones = skeleton(p)
     for (const side of ['L', 'R']) {
       const arm = 'Arm' + side
@@ -174,10 +174,15 @@ test('躺着伸腰全程，肩根到爪尖都给头部留出空间', () => {
       for (const point of points) {
         // 脸颊半径约 30，最细的爪垫半径约 6。
         const d = Math.hypot(...point.map((v, i) => v - p.head[i]))
-        assert.ok(d > 35, arm + ' frame ' + frame)
+        assert.ok(d > 35, name + ' ' + arm + ' frame ' + frame)
       }
     }
   }
+}
+
+test('躺着伸腰和直身轮爪全程，肩根到爪尖都给头部留出空间', () => {
+  checkArmClearance('bellyStretch', 216, 1 / 30)
+  checkArmClearance('rearUp', Math.ceil(probes.rearUp.duration * 120), 1 / 120)
 })
 
 test('伸到一半切换动作，爪垫平滑收回，切回仰卧互动时不翻正', () => {
@@ -244,7 +249,26 @@ test('潜伏时前掌探出后四爪定住，髋左右换力，低头扩瞳盯�
   assert.ok(cat.pose.seated[0] > .95)
 })
 
-test('潜伏只在起步时抽一次，目标绕到背后就放弃蓄力', t => {
+test('潜伏收势先恢复瞳孔再交替收爪，髋部不反弹', () => {
+  for (const damping of [.35, .75, 1.25]) {
+    const cat = new Animator('stalk')
+    let relaxed = 0, rise = 0, lowestHip = Infinity
+    for (let frame = 1; frame <= 300; frame++) {
+      cat.step(1 / 120, 'stalk', [0, 0], 0, damping)
+      if (frame < 120) continue
+      const p = cat.pose
+      if (!relaxed && p.expression[1] < .02) relaxed = frame
+      if (!rise && p.chest[1] > 24.2) rise = frame
+      lowestHip = Math.min(lowestHip, p.hip[1])
+      assert.ok(p.hip[1] - lowestHip < .1)
+      assert.ok(Math.min(p.foreL.at(-1)[1], p.foreR.at(-1)[1]) < 6.5)
+    }
+    assert.ok(relaxed > 120 && rise > relaxed + 6)
+    assert.ok(cat.pose.chest[1] > 35)
+  }
+})
+
+test('潜伏只在起步时抽一次，扑前保持扩瞳压腿，目标绕到背后就放弃蓄力', t => {
   scene.angle = 0
   scene.gait = 'stand'
   scene.animator = new Animator('stand')
@@ -256,9 +280,145 @@ test('潜伏只在起步时抽一次，目标绕到背后就放弃蓄力', t => 
   assert.equal(step(), false)
   roll.mock.mockImplementationOnce(() => .1)
   for (let i = 0; i < 80; i++) assert.equal(step(), true)
+  const hip = scene.animator.pose.hip[1]
+  for (let i = 0; i < 68; i++) assert.equal(step(), true)
+  assert.ok(scene.animator.pose.hip[1] < hip - 3)
+  assert.ok(scene.animator.pose.expression[1] > 1)
   assert.equal(roll.mock.callCount(), 2)
   heading = Math.PI
   assert.equal(step(), false)
+})
+
+test('抬爪试探时头向前，手腕连续向后上方卷，最后才快速甩出', () => {
+  const cat = new Animator('highPaw')
+  let pose = play(cat, 'highPaw', .6)
+  for (const [draw, relax] of [[.18, .14], [.14, .11], [.1, 0]]) {
+    const [, height, forward] = pose.foreL.at(-1)
+    const head = pose.head[2]
+    pose = play(cat, 'highPaw', draw)
+    const [, y, z] = pose.foreL.at(-1)
+    assert.ok(y > height + 4 && z < forward - 4 && pose.head[2] > head)
+    if (relax) {
+      pose = play(cat, 'highPaw', relax)
+      assert.ok(pose.foreL.at(-1)[2] > z + 5)
+    }
+  }
+  assert.ok(pose.foreL.at(-1)[1] > 64)
+  assert.ok(play(cat, 'highPaw', .13).foreL.at(-1)[1] < 20)
+})
+
+test('低身第一拍落空，第二拍收住重心，只探出前爪', () => {
+  const cat = new Animator('lowPaw')
+  const arc = play(cat, 'lowPaw', .76).foreL.at(-1)[1]
+  const first = play(cat, 'lowPaw', .16)
+  const [, y, z] = first.foreL.at(-1)
+  assert.ok(arc > y + 10 && z > 50 && first.toy[1] === 76)
+  const chest = first.chest[2]
+  const lifted = play(cat, 'lowPaw', .3).foreL.at(-1)
+  assert.ok(lifted[1] > y + 12 && lifted[2] < z && lifted[2] > 41)
+  const second = play(cat, 'lowPaw', .18)
+  assert.ok(second.chest[2] < chest - 2 && second.foreL.at(-1)[2] > z + 5)
+})
+
+test('试探时支撑掌不离地，阻尼变化时转台球仍贴着爪垫向前滚', () => {
+  for (const name of ['highPaw', 'lowPaw']) {
+    for (const damping of [.35, .75, 1.25]) {
+      const cat = new Animator(name)
+      let last = cat.pose.toy[1], closest = Infinity
+      for (let i = 0; i < 204; i++) {
+        cat.step(1 / 120, name, [0, 0], 0, damping)
+        const { foreL, foreR, toy: [bx, bz, r] } = cat.pose
+        const [x, y, z] = foreL.at(-1)
+        closest = Math.min(closest, Math.hypot(x - bx, y - r, z - bz) - r)
+        assert.ok(foreR.at(-1)[1] < 7 && bz >= last)
+        last = bz
+      }
+      assert.ok(Math.abs(closest - 5.75) < .1 && last > 80)
+      assert.ok(cat.pose.chest[2] < 8)
+    }
+  }
+})
+
+test('直身时屈膝后仰，单爪小幅试探，再收腕起拍', () => {
+  const cat = new Animator('rearUp')
+  function sample(dt) {
+    const p = play(cat, 'rearUp', dt)
+    assert.ok(p.chest[2] < p.hip[2] - 3)
+    assert.ok(p.foreR.at(-1)[1] < p.chest[1])
+    const [, y, z] = p.foreL.at(-1)
+    return { hip: p.hip[1], chest: p.chest[1], y, z }
+  }
+  const up = sample(.9), peek = sample(.22), ready = sample(.16)
+  assert.ok(peek.hip < up.hip - .5)
+  assert.ok(peek.y > up.y + 2 && peek.y < peek.chest + 4)
+  assert.ok(peek.z > ready.z + 2)
+})
+
+test('直身虚拍时后掌踩实，两爪在胸前交替绕圈，中途可以收爪坐下', () => {
+  const cat = new Animator('rearUp')
+  const pads = p => [p.hindL.at(-1), p.hindR.at(-1)]
+  const planted = pads(cat.pose)
+  play(cat, 'rearUp', 1.38)
+  const strokes = []
+  for (let i = 0; i < 108; i++) {
+    const before = cat.pose
+    const p = play(cat, 'rearUp', 1 / 120)
+    assert.ok(p.head[1] > 98)
+    assert.ok(pads(p).every((v, i) => v.every((n, k) => Math.abs(n - planted[i][k]) < .1)))
+    for (const key of ['foreL', 'foreR']) {
+      // 同一高度上，下拍要比上收离胸口更远，单纯上下摆动无法通过。
+      const y0 = before[key].at(-1)[1], [, y, z] = p[key].at(-1)
+      if (y0 > 76 && y <= 76) {
+        strokes.push(key)
+        assert.ok(z - p.chest[2] > 48)
+      }
+      if (y0 < 76 && y >= 76) assert.ok(z - p.chest[2] < 23)
+    }
+  }
+  assert.deepEqual(strokes, ['foreL', 'foreR', 'foreL'])
+  const p = play(cat, 'sit', 1.6)
+  assert.ok(p.seated[0] > .95 && p.foreL.at(-1)[1] < 7 && p.foreR.at(-1)[1] < 7)
+})
+
+test('直身和招手时肩肘留在胸侧，颈骨不向后顶出领口', () => {
+  for (const name of ['rearUp', 'wave']) {
+    const cat = new Animator(name)
+    play(cat, name, .9)
+    for (let i = 0; i < 174; i++) {
+      const p = play(cat, name, 1 / 120)
+      for (const [shoulder, elbow] of [p.foreL, p.foreR]) {
+        assert.ok(Math.abs(shoulder[0] - p.chest[0]) < 12, name)
+        assert.ok(Math.abs(elbow[0] - p.chest[0]) < 20, name)
+      }
+      const { Scarf, Neck0 } = skeleton(p)
+      // 沿领巾的前后轴测颈骨相对领心的后移量。
+      const setback = Scarf.axes[2].reduce((sum, n, j) => sum + n * (Scarf.origin[j] - Neck0.end[j]), 0)
+      assert.ok(setback < 4, name)
+    }
+  }
+})
+
+test('只对新一轮的静止球抽一次试探，直接玩时才立即发球', t => {
+  const cat = new Companion(false)
+  const roll = t.mock.method(runInNewContext('Math', scene), 'random', () => .9)
+  cat.state = 'wait'
+  cat.ball = { x: 4, y: 3, vx: 0, vy: 0, push: t.mock.fn() }
+  cat.pursue = target => { cat.target = target }
+  for (const [chance, name] of [[.1, 'highPaw'], [.2, 'lowPaw'], [.36, 'rearUp']]) {
+    roll.mock.mockImplementationOnce(() => chance)
+    cat.offerBall()
+    assert.equal(cat.target.probe, name)
+  }
+  assert.equal(cat.ball.push.mock.callCount(), 0)
+  cat.offerBall()
+  assert.equal(cat.target.probe, null)
+  cat.state = 'play'
+  cat.offerBall()
+  cat.state = 'wait'
+  cat.ball.vx = 2
+  cat.offerBall()
+  assert.equal(roll.mock.callCount(), 4)
+  assert.equal(cat.ball.push.mock.callCount(), 3)
 })
 
 function wake(name, heading, facing = heading) {

@@ -77,10 +77,12 @@ function skeleton(p, thickness = 1) {
   const bend = p.bend || 0
   const bow = -.28 * (p.chest[2] - p.hip[2]) * Math.tan(bend)
   const transverse = yaw(basis[0], sleepingHipYaw * curled)
-  const dorsal = unit(cross(difference(p.chest, p.hip), transverse))
-  // 四足支撑时尾根贴近臀峰，坐卧时收回背侧偏移，保留盘尾的落点。
+  const spine = difference(p.chest, p.hip)
+  const dorsal = unit(cross(spine, transverse))
+  // 坐卧和后腿直立时把脊柱收回躯干内，颈根和尾根都随脊柱移动。
+  const upright = ease(unit(spine)[1], .52, .95)
   const spineOffset = 15
-  const ridge = scaleBy(roll(dorsal, hips + .42 * curled), spineOffset - 4 * max(seat, clamp(low, 0, 1)))
+  const ridge = scaleBy(roll(dorsal, hips + .42 * curled), spineOffset - 4 * max(seat, clamp(low, 0, 1), moving * upright))
   const halfArc = 1.2, chord = 2 * sin(halfArc)
   const back = Array.from({ length: 6 }, (_, i) => {
     const t = i / 5
@@ -110,7 +112,9 @@ function skeleton(p, thickness = 1) {
       axes[2] = mix(axes[2], [0, -depth, 0], .74 * stretch)
     }
   }
-  const nape = add(mix(p.chest, p.head, .5), [4 * curled, 2 * moving, -4 * moving])
+  // 四足时颈弓偏向背部。脊柱直起时颈管穿过领口中心，避免顶出后领。
+  const quadruped = moving * (1 - upright)
+  const nape = add(mix(p.chest, p.head, .5), [4 * curled, 2 * quadruped, -4 * quadruped])
   chain('Neck', chest, [back.at(-1), nape, p.head], basis[0])
   // 蜷睡时脸颊陷入肩窝。头、两耳沿同一轴心收小，保持眼角与耳根的相对位置。
   const headScale = 1 - .15 * curled
@@ -123,17 +127,18 @@ function skeleton(p, thickness = 1) {
     rigid('Ear' + suffix, 'Head', onHead([side * 17, 12, -5]),
       basis.map(v => orient(face, roll(pitch(v, -.16 * twitch), -side * .19 * twitch))), 18)
     const fore = p['fore' + suffix], hind = p['hind' + suffix]
-    const rest = seat * (side > 0 ? 1 - p.lift[0] : 1)
+    const raised = p.lift[side > 0 ? 0 : 1]
+    const rest = seat * (1 - raised)
     // 先在胸廓局部计算肩胛滑动，避免把转向造成的前后位移再叠加一次。
     const slide = yaw(difference(fore[0], p.chest), -bend)
-    const blade = add(p.chest, yaw([side * 8, 9 + moving * (slide[1] + 3), -8 + moving * slide[2] * .48], bend))
+    const blade = add(p.chest, yaw([side * 8, 9 + quadruped * (slide[1] + 3), -8 + quadruped * slide[2] * .48], bend))
     const shoulder = chain('Shoulder' + suffix, chest, [blade, fore[0]], basis[0])
     // 以垂直向下为前肢的零转角，腕部高举时顺着肘的朝向继续弯曲。
     for (const [key, root, points] of [['Arm', shoulder, fore], ['Leg', 'Spine0', hind]]) {
       const path = spline(points, 2, 1)
       const right = transport(basis[0], [0, -1, 0], unit(difference(path[1], path[0])))
       chain(key + suffix, root, path, right, i => {
-        const r = key === 'Arm' ? 1 - .23 * rest * (1 - i / 5) + .19 * p.lift[0] * max(0, i - 3) / 2 * (side > 0 ? 1 : 0) : 1
+        const r = key === 'Arm' ? 1 - .23 * rest * (1 - i / 5) + .19 * raised * max(0, i - 3) / 2 : 1
         return [r, r]
       })
     }

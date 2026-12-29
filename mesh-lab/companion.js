@@ -203,10 +203,14 @@ class Companion {
 
   offerBall() {
     const ball = this.ball
-    ball.push(ball.x > 6.8 ? -4.4 : 4.4, ball.y > 5 ? -2.2 : 1.55)
+    // 只对刚遇见的静止球犹豫一次。再次拨球或把球甩走时立刻接回追逐。
+    const roll = !this.high && !this.jump && this.state !== 'play' && Math.hypot(ball.vx, ball.vy) < .1
+      ? Math.random() : 1
+    const probe = roll < .16 ? 'highPaw' : roll < .32 ? 'lowPaw' : roll < .4 ? 'rearUp' : null
+    if (!probe) ball.push(ball.x > 6.8 ? -4.4 : 4.4, ball.y > 5 ? -2.2 : 1.55)
     this.effort = this.lash = 0
     this.taps = 0
-    this.pursue({ ball: true, high: false })
+    this.pursue({ ball: true, high: false, probe })
   }
 
   get watching() {
@@ -343,7 +347,8 @@ class Companion {
   // 即使已经面向目标，也要先把脚掌放回身下再平移。
   get rising() {
     const p = animator.pose
-    return p.seated[0] > .08 || max(p.rest[0], p.recline[0]) > .05 || max(p.bow[0], p.arch[0], p.dish[0]) > .18
+    return p.seated[0] > .08 || max(p.rest[0], p.recline[0], ...p.lift) > .05 ||
+      max(p.bow[0], p.arch[0], p.dish[0]) > .18
   }
 
   turnTo(dt, heading, quick = false) {
@@ -635,7 +640,11 @@ class Companion {
       const normal = Math.atan2(dy * sy, dx * sx)
       const nx = cos(normal), ny = sin(normal)
       // 把猫的位移和转向也计入爪速，只对主动挥爪施加一次额外冲量。
-      if (gait === 'tap' && side === paw && this.clock - this.lastBat >= .42) {
+      if (gait === this.target.probe && side === paw && !this.target.nudged) {
+        // 爪垫真正碰到球才轻推一下。球仍会碰墙、减速，不计入后面的五次拨球。
+        ball.push(.68 * nx, .68 * ny)
+        this.target.nudged = true
+      } else if (gait === 'tap' && side === paw && this.clock - this.lastBat >= .42) {
         const [lastX, , lastZ] = yaw(previous[key].at(-1), before)
         const vx = ((position[0] - start[0]) / size + x - lastX) * sx / dt
         const vy = ((position[1] - start[1]) / (size * depth) - z + lastZ) * sy / dt
@@ -737,8 +746,25 @@ class Companion {
     return true
   }
 
+  probeBall(dt) {
+    const previous = animator.pose
+    gait = this.target.probe
+    pace = 0
+    this.steer(0, 0, 0, dt)
+    animator.step(dt, gait, [0, 0], 0, +$('damping').value, null, this)
+    this.touchBall(previous, position, angle, dt)
+  }
+
   play(dt) {
     if (this.chasingBall) {
+      const probe = this.target.probe
+      if (probe) {
+        if (Math.hypot(this.ball.vx, this.ball.vy) > 1.2) this.target.probe = null
+        else if (gait === probe) {
+          if (animator.elapsed < probes[probe].duration) return this.probeBall(dt)
+          this.target.probe = null
+        }
+      }
       this.hit = this.finishingBat
       if (!this.hit) {
         if (this.taps >= 5 && !drag) {
@@ -766,7 +792,7 @@ class Companion {
       this.hit = false
       return this.cross(dt)
     }
-    if (this.room && !this.high && (starting || gait === 'stalk') && this.stalk(dt)) return
+    if (this.room && !this.high && !this.target.probe && (starting || gait === 'stalk') && this.stalk(dt)) return
     const escaping = this.chasingLight && this.clock - this.lastMove < .48
     this.effort = clamp(this.effort + dt * (escaping ? 1 : -.78), 0, 5)
     this.lash += (ease(this.effort, 1.3, 1.92) - this.lash) * (1 - Math.exp(-dt * 7))
@@ -779,6 +805,7 @@ class Companion {
     const start = position, before = angle, previous = animator.pose
     const focus = chase(dt, this)
     angle = wrap(angle + focus.spin * dt)
+    if (this.target?.probe && gait === 'tap') return this.probeBall(dt)
     animator.step(dt, gait, [0, 0], clamp(focus.spin / 8, -1, 1), +$('damping').value, focus, this)
     this.pivot(animator.pose)
     if (focus.plant && !this.high) {
@@ -935,9 +962,11 @@ class Companion {
     // 陪伴时的餐碗固定在地板上，独立动作才带着展示碗旋转。
     if (this.room) {
       p.dish[0] = 0
+      p.toy[2] = 0
+      if (probes[gait] && paw > 0) mirrorPose(p)
       // 休息时只自然眨眼，长时间压住上睑由生气表情单独控制。
       if (moods[gait]) p.squint[0] = 0
-      if (onBack(gait) && this.rollTo < 0) mirrorBelly(p)
+      if (onBack(gait) && this.rollTo < 0) mirrorPose(p)
       if (this.state === 'belly' && this.petting && this.age < .85) p.squint[0] = 1
     }
     if (this.turn && gait === 'stand') {
@@ -1028,6 +1057,7 @@ class Companion {
     if (this.state === 'belly' && gait === 'bellyStretch') return '躺着伸腰'
     if (this.state === 'play') {
       if (this.hit) return '拍到了！'
+      if (this.chasingBall && this.target.probe) return probes[gait]?.label ?? '小心靠近'
       if (gait === 'stalk') return '潜伏中'
       if (this.chasingBall) return gait === 'tap' ? '准备拨球' : '追球中'
       if (this.target?.leaf) return '扑叶子'

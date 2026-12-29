@@ -63,7 +63,7 @@ function jointChain(root, tip, bend, [upper, lower]) {
 }
 
 // 弹簧只跟随控制点。每帧最后解骨架，避免肘、腕各自过冲改变骨长。
-function solvePose(control) {
+function solvePose(control, previous) {
   const p = { ...control }
   // 头的惯性决定朝向，走跑时头心始终在以胸口为圆心的同一段弧上。
   const travel = clamp(p.travel[0], 0, 1)
@@ -81,8 +81,8 @@ function solvePose(control) {
     const [shoulder, wristGoal, paw] = control[front]
     const frontPad = scaleBy(unit(paw), frontPawLength)
     const wrist = clearFloor(wristGoal, frontPad, p.chest, p.recline[2])
-    const up = side > 0 ? clamp(p.lift[0], 0, 1) : 0
-    const pole = mix([side * (.08 + .16 * p.seated[0]), -.24, -1], [.1, -1, .22], up)
+    const up = clamp(p.lift[side > 0 ? 0 : 1], 0, 1)
+    const pole = mix([side * (.08 + .16 * p.seated[0]), -.24, -1], [side * .1, -1, .22], up)
     p[front] = jointChain(shoulder, wrist, pole, frontSegments)
     p[front].push(add(wrist, frontPad))
     const [thigh, ankleGoal, heel, toe] = control[back]
@@ -94,6 +94,15 @@ function solvePose(control) {
     p[back] = jointChain(thigh, hock, knee, hindSegments)
     p[back].push(ankle, add(ankle, backPad))
   }
+  // 转台的小球只沿前后轴滚动。按阻尼和 IK 算完后的实际爪垫位置留出球面。
+  const [x, z, radius] = p.toy
+  if (radius > .1) {
+    const [px, py, pz] = p.foreL.at(-1)
+    const gap = (radius + pawRadius) ** 2 - (px - x) ** 2 - (py - radius) ** 2
+    // 收爪时球继续向前滚，不能被弹簧的回摆带回来。
+    const last = previous && p.lift[1] > .1 ? previous.toy[1] : z
+    p.toy = [x, max(z, last, gap > 0 ? pz + Math.sqrt(gap) : z), radius]
+  }
   return p
 }
 
@@ -101,8 +110,8 @@ const activities = {}, moods = {}
 const idleSit = (action, reaction) => action === 'sit' && moods.sit && (!reaction || reaction.state === 'wait')
 
 // 每一组目标都在猫身上定义，只有换动作才重置本地时间。
-function controls(action, time, phase, look, turn, focus) {
-  if (activities[action]) return activities[action](time, look)
+function controls(action, time, phase, look, turn, focus, reaction) {
+  if (activities[action]) return activities[action](time, look, reaction)
   const greeting = action === 'wave', stretch = action === 'stretch'
   const run = action === 'run', moving = action === 'walk' || run
   const tap = action === 'tap', stand = action === 'stand' || tap
@@ -138,7 +147,8 @@ function controls(action, time, phase, look, turn, focus) {
     pupils: [gaze * 1.55, look[1] * 1.4 + .5 * tilt],
     ears: [flick, listening ? 0 : .85 * hold(idle, 5.16, 5.25, 5.28, 5.49)],
     cloth: [.55 * breath, 0],
-    lift: [raise],
+    lift: [raise, 0], // 右、左前爪各自的抬肘权重。
+    toy: [-12, 76, 0],
     bow: [bow], arch: [0],
     tongue: [0], dish: [0], rest: [0, 0], recline: [0, 0, 0, 0],
     expression: [0, 0],
@@ -239,12 +249,12 @@ function controls(action, time, phase, look, turn, focus) {
       ankle = [side * 10, 6, -28 - 3 * bow]
     } else if (greeting && right) {
       // 先收爪，贴着胸口画弧举起。最高点用腕部轻摆，肘留在肩膀附近。
-      shoulder = mix(shoulder, [10, 47, 14], raise)
-      wrist = mix(wrist, [36 + .6 * wave, 58 - 1.2 * wave, 31 + 1.25 * wave], raise)
-      wrist[0] -= 4 * sin(Math.PI * raise)
-      wrist[2] += 10 * sin(Math.PI * raise)
+      shoulder = mix(shoulder, add(pose.chest, [9.5, .5, 14]), raise)
+      wrist = mix(wrist, [19.6 + 3 * wave, 62 - 2.6 * wave, 40 + 3 * wave], raise)
+      wrist[0] -= 3 * sin(Math.PI * raise)
+      wrist[2] += 8 * sin(Math.PI * raise)
     }
-    if (greeting && right) paw = mix(paw, [.2 + 3 * wave, 5, 3.3 - wave], raise)
+    if (greeting && right) paw = mix(paw, [1.8 + 4.7 * wave, 5, 2.5 + wave], raise)
     pose[front] = [shoulder, wrist, paw]
     const heel = upright ? [0, 11, -4 - 6 * kick + .32 * (pose.hip[2] - ankle[2])] : [0, 1.3, -12]
     pose[back] = [thigh, ankle, heel, toe]
@@ -439,7 +449,7 @@ class Animator {
     this.time += dt
     this.phase = cycle(this.phase + dt * (focus?.cadence ?? reaction?.cadence ?? (action === 'run' ? runHz : walkHz)))
     // 陪伴时可以停在某个姿势，过渡、弹簧和抚摸反应仍按仿真时间继续。
-    const goal = controls(action, sampleTime ?? this.elapsed, this.phase, gaze, turn, focus)
+    const goal = controls(action, sampleTime ?? this.elapsed, this.phase, gaze, turn, focus, reaction)
     this.alignPose?.(goal)
     if (!focus) moods[action]?.(goal, this, turn, reaction)
     reaction?.pose(goal, focus)
@@ -484,6 +494,6 @@ class Animator {
       }
     }
     for (const point of c.tail) point[1] = max(5, point[1])
-    this.pose = solvePose(c)
+    this.pose = solvePose(c, this.pose)
   }
 }

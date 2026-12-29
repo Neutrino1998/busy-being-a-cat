@@ -7,9 +7,9 @@ const actions = [...document.querySelectorAll('[data-action]')]
 const layers = [...document.querySelectorAll('[data-layer]')]
 const guide = document.querySelector('dialog')
 const reduce = matchMedia('(prefers-reduced-motion: reduce)')
-const angles = { life: .15, sit: 0, stand: TAU / 9, wave: 0, stretch: 1.14, arch: 1.19, stalk: .46, scratch: -.98, belly: 1.27, bellyStretch: 1.44, ball: 1.05, walk: 1, run: 1.14, sleep: .69, groom: .76, eat: .96, pet: .75, dream: .67, rollover: 1.03, rub: 1.28, chase: 0, ledge: 1.31 }
+const angles = { life: .15, sit: 0, stand: TAU / 9, wave: 0, stretch: 1.14, arch: 1.19, stalk: .46, highPaw: 1.08, lowPaw: 1.22, rearUp: 1.14, scratch: -.98, belly: 1.27, bellyStretch: 1.44, ball: 1.05, walk: 1, run: 1.14, sleep: .69, groom: .76, eat: .96, pet: .75, dream: .67, rollover: 1.03, rub: 1.28, chase: 0, ledge: 1.31 }
 const orbit = $('orbit')
-const pitches = { sleep: .48, arch: .09, stalk: .19, scratch: .075, belly: .48, bellyStretch: .91, pet: .1, dream: .34, rollover: .34, rub: .52, eat: .28 }
+const pitches = { sleep: .48, arch: .09, stalk: .19, highPaw: .12, lowPaw: .15, rearUp: .13, scratch: .075, belly: .48, bellyStretch: .91, pet: .1, dream: .34, rollover: .34, rub: .52, eat: .28 }
 const yardAction = name => name === 'life' || name === 'ledge'
 const touchAction = name => !!orbit && !!touches[name]
 const touchTips = {
@@ -35,7 +35,7 @@ let render, animator, action, layer, playing, overlay, angle, goalAngle, zoom
 let width, height, ratio, lastTime, request, drag
 let paw = -1, pace = 0
 let orbiting = false, elevation = .038
-let viewMove, span = 141, landingAction
+let viewMove, span = 141, centerY = 54, landingAction
 let chaseView = .36
 const dayPanel = $('dayPanel') ? setupDayPanel($('dayPanel'), () => { draw(); schedule() }) : null
 // 小院和单动作展示分别记住用户调过的材质，切换时只交换这一组参数。
@@ -43,8 +43,8 @@ let otherMaterial = { stroke: 0, blend: 1 }
 let ledge, sceneFrame, companion
 let landing = [0, 0]
 let mouse = [0, 0], position = [0, 0], spot = [0, 0], gait = 'sit'
-const framing = { life: 0, chase: 0, sit: 1, stand: 1, wave: 1, walk: .98, run: .82, stretch: .91, arch: .95, stalk: 1, scratch: 1.04, belly: .96, bellyStretch: .95, sleep: 1.07, groom: 1, eat: .92, pet: 1, dream: 1.18, rollover: 1, rub: 1.07, ledge: 0 }
-const sampleTime = { life: 0, sit: 0, stand: 0, wave: 1.12, stretch: orbit ? 4.05 : 1.71, arch: 1.66, stalk: .78, scratch: 1.5, belly: 2.6, bellyStretch: 2.16, ball: 4.82, walk: .22, run: .06, sleep: 4, groom: .88, eat: 1.06, pet: 1.08, dream: .78, rollover: 2.36, rub: 1.12, chase: 0, ledge: .88 }
+const framing = { life: 0, chase: 0, sit: 1, stand: 1, wave: 1, walk: .98, run: .82, stretch: .91, arch: .95, stalk: 1, highPaw: .95, lowPaw: .95, rearUp: .74, scratch: 1.04, belly: .96, bellyStretch: .95, sleep: 1.07, groom: 1, eat: .92, pet: 1, dream: 1.18, rollover: 1, rub: 1.07, ledge: 0 }
+const sampleTime = { life: 0, sit: 0, stand: 0, wave: 1.12, stretch: orbit ? 4.05 : 1.71, arch: 1.66, stalk: .78, highPaw: 1.22, lowPaw: 1.39, rearUp: 1.68, scratch: 1.5, belly: 2.6, bellyStretch: 2.16, ball: 4.82, walk: .22, run: .06, sleep: 4, groom: .88, eat: 1.06, pet: 1.08, dream: .78, rollover: 2.36, rub: 1.12, chase: 0, ledge: .88 }
 const chaseSize = () => yardAction(action) ? yardScale() : min(width / 360, height / 300)
 const floorY = () => height * (yardAction(action) ? deck.floor : .38)
 const spotRange = () => height * .18
@@ -119,7 +119,8 @@ function chase(dt, body) {
   const steering = body ? body.steer(turn, bearing, range, dt) : { spin: clamp(turn * 17, -13, 13), bearing, plant: 0, bend: 0 }
   const { spin, plant, bend } = steering
   const aligned = 1 - ease(Math.abs(turn - bend), .45, 1.64)
-  const desired = min(gap * 11, backwards ? 85 : 368) * aligned
+  const speedLimit = body?.target?.probe ? walkStep * walkHz : backwards ? 85 : 368
+  const desired = min(gap * 11, speedLimit) * aligned
   pace += (desired - pace) * (1 - Math.exp(-dt * 23))
   const fraction = min(1, pace * dt / max(.001, gap))
   position = mix(position, landing, fraction)
@@ -165,8 +166,10 @@ function poseOnLedge(dt) {
 }
 
 // 俯角和取景宽度与骨架一起过渡。相机走短弧，手动拖动随时接管。
-const frameSpan = name => (moods[name] && name !== 'sit') || name === 'pet' || name === 'arch' || name === 'stalk' ? 212
+const frameSpan = name => (moods[name] && name !== 'sit') || name === 'pet' || name === 'arch' || name === 'stalk' || (orbit && probes[name]) ? 212
   : name === 'eat' ? 194 : name === 'run' ? 171 : name === 'stretch' || name === 'bellyStretch' ? 180 : 141
+// 直身时给耳尖留白。整段动作共用一个取景中心，镜头不会随抬爪上下晃。
+const frameCenterY = name => name === 'rearUp' ? 63 : 54
 
 function moveView(dt) {
   const view = viewMove
@@ -174,6 +177,7 @@ function moveView(dt) {
   view.time += dt
   const u = smooth(view.time / view.duration)
   span = view.span + (frameSpan(action) - view.span) * u
+  centerY = view.centerY + (frameCenterY(action) - view.centerY) * u
   zoom = view.zoom + (framing[action] - view.zoom) * u
   if (!view.manual) {
     angle = wrap(view.angle + wrap(goalAngle - view.angle) * u)
@@ -252,7 +256,7 @@ function draw() {
   const x = climbing ? width * deck.left + sceneFrame.x * scale : width / 2 + position[0] - dx
   const y = climbing ? floorY() + height * (deck.depth + altitude)
     : chasing ? floorY() + position[1]
-    : height * .5 + dy - scale * (54 - 17 * animator.pose.rest[0] - (54 - 44 * cos(elevation)) * dish - 33 * animator.pose.recline[0])
+    : height * .5 + dy - scale * (centerY - 17 * animator.pose.rest[0] - (54 - 44 * cos(elevation)) * dish - 33 * animator.pose.recline[0])
   const blend = layer === 1 ? 0 : +$('blend').value
   const rig = buildRig(animator.pose, angle, animator.time, +$('tail').value, blend, climbing || chasing ? chaseView : elevation)
   if (action === 'eat') rig.eaten = eatenAt(animator.elapsed % mealDuration)
@@ -275,6 +279,18 @@ function draw() {
     left: x + dx + 'px', top: height - shadowY + dy + 'px',
     opacity,
   })
+  if (orbit) {
+    const shadow = $('toyShadow')
+    const [side, forward, radius] = rig.toy
+    shadow.hidden = chasing || climbing || radius < .1
+    if (!shadow.hidden) {
+      const [u, v] = projectPoint([side, 0, forward], angle, elevation)
+      Object.assign(shadow.style, {
+        left: x + scale * u + 'px', top: height - y - scale * v + 'px',
+        width: 2.3 * radius * scale + 'px', height: .54 * radius * scale + 'px'
+      })
+    }
+  }
   // 起跳到落地的高度连续变化，影子由同一帧的网格投到石板或长凳。
   const scene = yard && (!climbing || layer === 3) ? {
     altitude: climbing ? altitude : (high ? rise : 0) + (y - shadowY) / height,
@@ -380,7 +396,10 @@ function sync() {
     : action === 'arch' ? '从斜前方看两只前爪各往后收一步，再转到侧面看腰背拱高。后爪一直留在原地。'
     : orbit && action === 'stretch' ? '先看拱背时尾尖怎样垂下来，再从斜前方看两只前爪先后探出。胸口压低时，后脚一直踩在原地。'
     : action === 'bellyStretch' ? '从上方看，后脑和后脚往背侧伸，肚子往另一侧弓。拖低视角，能看到腰背一直贴着地面。'
-    : action === 'stalk' ? '从正面看瞳孔放大，转到斜后方看后腿轮流蓄力。陪伴时，它偶尔会这样盯着球、光点或落叶，再扑过去。'
+    : action === 'stalk' ? '从正面看，它会先缩回瞳孔，再抬头起身。在小院里盯上球、光点或落叶时，它也可能压低后腿直接扑出去。'
+    : action === 'highPaw' ? '放慢到 0.25×，看它一边探头，一边把爪子分几次往后上方收。最后突然拍出，爪子从下巴底下收回来。'
+    : action === 'lowPaw' ? '放慢到 0.25×，看第一次探爪停在哪里。第二次探得更远，轻轻碰一下球就缩回来。'
+    : action === 'rearUp' ? '从侧面看，它先往后靠，抬起一只爪又缩回来，盯准球才轮流向前拍。'
     : action === 'scratch' ? '从侧面看，后脚从后往前蹭耳朵下方。收腿时它会快速甩头，最后才收回前爪。'
     : action === 'eat' && layer === 3 ? '拖到斜上方看碗里的猫粮。它分四轮吃完，抬头张望时，碗里的余粮会保持不变。'
     : living && layer !== 3 ? tips[layer] : living
@@ -445,11 +464,12 @@ function setAction(next) {
   const target = preset ? pitches[next] ?? .038 : elevation
   if (scene) orbiting = false
   viewMove = smoothView ? {
-    span, zoom, angle, pitch: elevation, target, manual: orbiting, time: 0,
+    span, centerY, zoom, angle, pitch: elevation, target, manual: orbiting, time: 0,
     duration: .74 + .23 * Math.abs(wrap(azimuth - angle))
   } : null
   if (!smoothView) {
     span = frameSpan(next)
+    centerY = frameCenterY(next)
     zoom = framing[next]
     elevation = target
   }

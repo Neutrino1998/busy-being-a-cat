@@ -189,7 +189,7 @@ activities.bellyStretch = time => {
 }
 
 // 在 IK 前对称翻转控制点，交换左右肢链。领巾仍按实际颈骨绑定。
-function mirrorBelly(p) {
+function mirrorPose(p) {
   for (const v of [p.hip, p.chest, p.head, p.angles, p.pupils, ...p.foreL, ...p.foreR, ...p.hindL, ...p.hindR, ...p.tail]) {
     v[0] *= -1
   }
@@ -198,6 +198,7 @@ function mirrorBelly(p) {
   p.recline[2] *= -1
   p.recline[3] *= -1
   p.ears.reverse()
+  p.lift.reverse()
   Object.assign(p, { foreL: p.foreR, foreR: p.foreL, hindL: p.hindR, hindR: p.hindL })
 }
 
@@ -427,32 +428,35 @@ function stretchPose(t, full, look = [0, 0]) {
   return p
 }
 
-// 小院在最后一次压腿时把控制交给追逐。独立预览再慢慢松开，循环回到戒备姿势。
+// 追逐在压腿最低点接管。独立预览保持趴低，先收瞳再起身。
 const stalkRelease = 1.24
-activities.stalk = (time, [look] = [0]) => {
+activities.stalk = (time, [look] = [0], reaction) => {
   const p = controls('stand', 0, 0, [0, 0], 0)
   const t = time % 2.6
-  const low = hold(t, .03, .41, stalkRelease + .09, 2.12)
+  const low = hold(t, .03, .41, 1.67, 2.36)
   const load = hold(t, .29, .51, 1.09, stalkRelease)
-  const push = hold(t, 1.07, stalkRelease, 1.26, 1.47)
+  const push = reaction?.state === 'play' ? ease(t, 1.07, stalkRelease) : 0
   // 后掌不挪窝，两边跗关节轮流压低，最后半拍收紧。肩和头只跟一点点。
   const u = t - .33
   const phase = TAU * u * (2.47 + .87 * u)
   const sway = load * sin(phase)
   const hips = 7.6 * sway
-  p.hip = [hips, 39 + 2.5 * low - 2.1 * sway ** 2 - 6 * push, -21 - 2 * low - 3 * push]
+  // 左右后腿轮换承重，骨盆只横移，避免每次换边时整个腰背弹起。
+  p.hip = [hips, 39 + 1.5 * low - 5 * push, -21 - 2 * low - 3 * push]
   p.chest = [.68 * sway, 36 - 12 * low - .55 * push, 19 - 2 * low - 2 * push]
   p.spine = [2 + 3.8 * low]
   p.head = [(13 - 8 * low) * look - .34 * sway, 60 - 30 * low - 1.3 * push, 44 + 8 * low - 1.7 * push]
   p.angles = [.9 * look, .18 - .11 * low, -.022 * sway]
   p.pupils = [1.65 * look, -.72 + .27 * low]
-  p.expression[1] = 1.38 * hold(t, .04, .29, 1.47, 2.14)
+  p.expression[1] = 1.38 * hold(t, .04, .29, stalkRelease, 1.55)
   p.ears = [.28 * low + .24 * push, .32 * low + .33 * hold(t, .17, .23, .27, .36)]
   p.travel = [1]
   for (const side of [-1, 1]) {
     const fore = side < 0 ? p.foreL : p.foreR
     const hind = side < 0 ? p.hindL : p.hindR
-    const step = hold(t, .08 + .055 * side, .32 + .06 * side, 1.57 + .07 * side, 2 + .07 * side)
+    // 伸得更远的那只前掌先收，落稳后另一只才离地。
+    const retract = side < 0 ? 1.72 : 2.04
+    const step = hold(t, .08 + .055 * side, .32 + .06 * side, retract, retract + .32)
     fore[0] = add(p.chest, [side * 12, .5, 3 + step])
     fore[1] = [side * (11 + (9 - 2 * side) * step), 6.75 + 4 * sin(Math.PI * step), 23 + (21 - 4 * side) * step]
     fore[2] = [side * 1.3, -.85, 6]
@@ -469,6 +473,133 @@ activities.stalk = (time, [look] = [0]) => {
       -32 - 58 * f + (27 - 9 * flick) * f ** 3]
   })
   return p
+}
+
+// 球前的试探。小院只演到收爪站稳，转台再留一点时间回到起始姿势。
+const probes = {
+  highPaw: { label: '抬爪试探', duration: 2.28 },
+  lowPaw: { label: '低身连探', duration: 2.36 },
+  rearUp: { label: '直身虚拍', duration: 3.36 }
+}
+
+function probeWithPaw(p, t, high) {
+  const brace = hold(t, .06, .46, 1.72, 2.23)
+  const lift = hold(t, .29, .6, 1.594, 2.12)
+  // 肩先送，腕最后才松开。第一次虚探之后胸口已经往后收，第二下只够出前臂。
+  const first = high ? 0 : hold(t, .771, .887, .902, 1.106)
+  const lean = high ? hold(t, .48, 1.33, 1.34, 1.53) : hold(t, .53, .854, .88, 1.19)
+  const tall = high ? hold(t, .36, 1.21, 1.262, 1.384) : 0
+  const swipe = ease(t, 1.259, 1.369)
+  const strike = swipe - ease(t, 1.414, 1.576)
+  const offer = hold(t, 1.209, 1.34, 1.395, 1.61)
+  const recoil = hold(t, 1.38, 1.671, 1.688, 2.196)
+  const back = 5 * brace + 9 * recoil - 6 * lean - 2 * offer
+  const low = high ? 0 : brace
+  const peek = high ? 0 : hold(t, .9, 1.217, 1.265, 1.593)
+  p.hip = [3 * brace, 39 - 3 * brace + 3 * low - 4 * recoil, -21 - 4 * brace - 7 * recoil + 3 * lean]
+  p.chest = [5 * brace - 3 * offer, 37 - 5 * brace - 3 * low + 10 * tall - 2 * offer + 5 * recoil + 4 * peek, 19 - back]
+  p.head = add(p.chest, [1.5 * brace, 25 - 4 * brace - 4 * low + 5 * tall + 5 * peek + 4 * recoil + 3 * offer, 22 + 5 * brace + 3 * lean - 8 * recoil])
+  p.angles = [-.18 * brace, .38 - .08 * tall - .06 * lean + .12 * peek, -.16 * brace + .21 * recoil]
+  p.ears = [.18 * brace + .77 * recoil, .25 * brace + .56 * recoil]
+  p.spine[0] = 2 + 4 * brace + 3 * recoil
+  p.cloth = [-1.8 * (first + strike), -6 * recoil]
+  p.foreR[0] = add(p.chest, [10, -1, 3])
+
+  const arm = p.foreL
+  const tuck = hold(t, 1.417, 1.646, 1.663, 2.024)
+  const reach = first * .65 + strike
+  arm[0] = add(p.chest, [-11 - 10 * tall - 5 * offer, 2 + 6 * tall, 3 + 9 * tall + 7 * first + 11 * offer])
+  let wrist, pad
+  if (high) {
+    // 胸前、下巴、眼侧。每次往后收腕都再抬高一点，放松时爪尖先往前探。
+    const raise = .43 * ease(t, .42, .802) + .34 * ease(t, .734, 1.054) + .23 * ease(t, 1.023, 1.29)
+    const curl = hold(t, .566, .761, .784, .93) + hold(t, .907, 1.037, 1.051, 1.196)
+      + hold(t, 1.092, 1.283, 1.29, 1.35)
+    const up = raise * (1 - ease(t, 1.367, 1.414))
+    wrist = [-21 - 16 * up - 3 * curl, 24 + 37 * up + 2 * curl, 38 + 6 * up - 10 * curl]
+    pad = [-1, -4 + 8 * up + 2 * curl, 5 - 4 * curl]
+  } else {
+    // 收半程便重新翻腕。两拍在空中划出不同的弧线。
+    const arc = hold(t, .532, .749, .757, .896)
+    const again = hold(t, .94, 1.116, 1.21, 1.38)
+    wrist = [-19 - 7 * arc - 5 * again, 21 - 8 * first + 6 * arc + 9 * hold(t, 1.041, 1.263, 1.266, 1.39),
+      36 + 5 * hold(t, .6, .825, .831, .914) + 6 * again]
+    pad = [0, -5 + 3 * arc + 6 * again, 3]
+  }
+  wrist = mix(wrist, [-12, 18, 59], reach)
+  wrist[0] -= 6 * sin(Math.PI * reach)
+  // 出手绕过面颊，收回时从下巴下方走低弧。
+  wrist[1] += (high ? 9 : 5) * sin(Math.PI * swipe) - 4 * first - 3 * tuck
+  wrist[2] += (high ? 4 : 2) * sin(Math.PI * swipe) - 10 * tuck
+  arm[1] = mix(arm[1], wrist, lift)
+  arm[2] = mix(arm[2], mix(pad, [0, -1, 6], reach), lift)
+  p.lift[1] = lift
+  // 转台上的球先随爪垫让开，再滚一小段。小院里的球由实际接触驱动。
+  p.toy[1] += 7 * hold(t, 1.396, 1.495, 2.05, 2.54) + 2 * hold(t, 1.495, 1.7, 2.05, 2.54)
+}
+
+function rearAndBat(p, t) {
+  // 后掌踩稳，胸口靠到髋部后方。屈膝沉一下，盯住球，再送肩挥爪。
+  const load = hold(t, .08, .39, 2.9, 3.3)
+  const up = hold(t, .32, .88, 2.38, 2.9)
+  const settle = hold(t, .74, 1.04, 1.16, 1.48)
+  const peek = hold(t, .85, 1.1, 1.11, 1.36)
+  const beat = TAU * ((t - 1.34) / .65 + .1 * (t - 1.48) ** 2)
+  const wind = hold(t, 1.13, 1.46, 2.28, 2.65)
+  const sway = wind * sin(beat - .38)
+  p.hip = [1.1 * sway, 39 - 7 * load + 7 * up - 1.7 * settle, -21 - 6 * load + up]
+  p.chest = [2.5 * sway, 37 - 4 * load + 39 * up - 2.3 * settle - 1.3 * sway ** 2, 19 - 9 * load - 40 * up - 2 * settle]
+  const tuck = hold(t, .28, .695, 2.42, 2.927)
+  p.head = add(p.chest, [-3 * sway, 25 + 10 * up, 22 - 22 * tuck - 5 * up + 2 * peek])
+  p.angles = [-.1 + .065 * sway, .38 - .045 * up + .055 * peek, .08 * sway - .045 * peek]
+  p.ears = [.28 * up - .16 * sway - .17 * peek, .35 * up + .16 * sway]
+  p.spine[0] = 2 * (1 - up)
+  for (const side of [-1, 1]) {
+    const arm = side < 0 ? p.foreL : p.foreR
+    const raised = hold(t, .36 + side * .045, .74 + side * .05, 2.44, 2.87 + side * .06)
+    // 向上卷腕、向前伸、向下拍、沿胸前收回。两掌相差半圈，肘留在肋骨旁。
+    const phase = beat + (side > 0 ? Math.PI : 0)
+    const sweep = phase - .28 * cos(phase) // 前拍加速，折腕回收稍慢。
+    const height = wind * cos(sweep), forward = wind * sin(sweep)
+    arm[0] = add(p.chest, [side * (11 - up), -2.5 + 2 * up + 2.5 * height, 3 + 6 * up + 6 * forward + 2.5 * height])
+    // 回程把腕收到肩前，沿脸颊外侧上卷，向前拍时再合拢。
+    const fold = (wind - forward) * .5
+    // 两腕先松垂，一只爪探出一点又收回来，顺势接上第一拍。
+    const ready = up * (1 - wind)
+    const lead = side < 0 ? peek : 0
+    const wrist = [
+      side * (13 + 2 * height + 7.5 * fold),
+      5 + 16 * height - (7 + side * 2) * ready + 5 * lead,
+      30.5 + 16.5 * forward + 1.5 * height - 5 * ready + 5 * lead
+    ]
+    arm[1] = mix(arm[1], add(p.chest, wrist), raised)
+    arm[2] = mix(arm[2], [side * .5, 4 * height - 4 * forward - 4 * ready, 4.5 + 2.2 * forward + 1.1 * height], raised)
+    p.lift[side > 0 ? 0 : 1] = raised
+  }
+}
+
+for (const [name, { duration }] of Object.entries(probes)) {
+  activities[name] = time => {
+    const t = time % (duration + .55)
+    const p = controls('stand', 0, 0, [0, 0], 0)
+    p.toy[2] = 11
+    p.travel[0] = 1
+    if (name === 'rearUp') rearAndBat(p, t)
+    else probeWithPaw(p, t, name === 'highPaw')
+    p.pupils = [-.53, -1.38]
+    p.expression[1] = .85 * hold(t, .05, .32, duration - .28, duration)
+    for (const side of [-1, 1]) {
+      const leg = side < 0 ? p.hindL : p.hindR
+      leg[0] = add(p.hip, [side * 12.5, 0, 0])
+    }
+    carryTail(p, 0, 0, 0, 0)
+    // 盯球时尾尖收住，撤肩或落爪时才甩开一点。
+    const flick = name === 'rearUp' ? 2.35 : 1.44
+    swayTip(p, t, .26 * hold(t, .14, .44, duration - .35, duration) +
+      .54 * hold(t, flick, flick + .24, duration - .32, duration))
+    return p
+  }
+  activities[name].frequencies = { foreL: 58, foreR: 58, angles: 26 }
 }
 
 const scratchDuration = 4.5
@@ -539,7 +670,7 @@ activities.groom = time => {
   p.angles = [.18 * lift - .19 * wash - .22 * rub, -.075 + .36 * lift + .03 * lick - .19 * wash, -.15 * lift + .37 * wash - .19 * rub]
   p.pupils = [1, -1.7]
   p.squint = [max(hold(t, .66, .74, 1.38, 1.53), hold(t, 1.7, 1.8, 2.47, 2.6), hold(t, 2.68, 2.77, 3.74, 3.91))]
-  p.lift = [lift]
+  p.lift = [lift, 0]
   p.tongue = [lick]
   p.foreR[0] = mix(p.foreR[0], [10, 42 + 4 * wash, 12 + 4 * wash], lift)
   p.foreR[1] = mix(p.foreR[1], [8 + 10 * wash + 13 * outside - 6 * rub, 39 + 28 * wash, 33 - 7 * outside + 3 * rub - 3 * lick], lift)
