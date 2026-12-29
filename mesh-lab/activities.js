@@ -1,3 +1,81 @@
+// 揣手趴沿胸骨落地。先折后腿，再换边承重，把两只前掌依次翻到胸下。
+const loafHaunch = fold => ease(fold, 0, .65)
+function loafPose(time, fold, seated = false, [x, y] = [0, 0]) {
+  const p = controls(seated ? 'sit' : 'stand', time, 0, [0, 0], 0)
+  if (!seated) carryTail(p, time, 0, 0, 0)
+  const haunch = loafHaunch(fold), chest = ease(fold, .17, .97)
+  const breath = sin(2.1 * time)
+  const shift = 2.4 * (hold(fold, .16, .34, .38, .57) - hold(fold, .43, .59, .64, .83))
+  p.loaf = [fold]
+  p.seated[0] *= 1 - haunch
+  p.hip = mix(p.hip, [0, 19.6, -21], haunch)
+  p.chest = mix(p.chest, [0, 20.5 + .4 * breath, 17], chest)
+  p.chest[0] += shift
+  p.head = mix(p.head, [0, 53 + .54 * breath, 34], chest)
+  p.head[0] += shift
+  p.angles = mix(p.angles, [0, -.12, 0], chest)
+  if (x || y) aimFromNeck(p, .56 * x, -.12 - .5 * y, -.09 * x)
+  p.pupils = [1.65 * x, 1.5 * y]
+  for (const side of [-1, 1]) {
+    const arm = side < 0 ? p.foreL : p.foreR
+    const step = ease(fold, .33 + .12 * side, .71 + .12 * side)
+    arm[0] = mix(arm[0], [side * 13, 21.5 + .4 * breath, 21], chest)
+    arm[0][0] += shift
+    arm[1] = mix(arm[1], [side * 11.5, 7.4, 35], step)
+    arm[1][1] += 4 * sin(Math.PI * step)
+    // 腕向前，趾尖沿弧线回勾；直接插值两条反向向量会让爪子突然翻面。
+    arm[2] = yaw([0, -.85 + step, 4.15], side * (.41 - 2.79 * step))
+    const leg = side < 0 ? p.hindL : p.hindR
+    // 跗关节留在臀下，后掌从膝内侧向前收，避免在腹侧叠出第二个凸起。
+    leg[0] = mix(leg[0], [side * 13, 19, -24.5], haunch)
+    leg[1] = mix(leg[1], [side * 9.5, 6.65, -14.7], haunch)
+    leg[2] = mix(leg[2], [side * 4, 1, -12], haunch)
+    leg[3] = mix(leg[3], [-side * 2, -.6, 6], haunch)
+  }
+  const rest = [[0, 32, -33], [-12, 19, -42], [-24, 9, -39], [-29, 6.2, -27],
+    [-30, 6.1, -14], [-27 + 1.4 * sin(1.6 * time), 6, -2]]
+  p.tail = p.tail.map((v, i) => {
+    const u = ease(fold, .035 * i, .65 + .07 * i)
+    const point = mix(v, rest[i], u)
+    point[0] -= (seated ? .42 : 1.1) * i ** 2 * sin(Math.PI * u)
+    return point
+  })
+  return p
+}
+
+// 两次休息的时长错开。切换注视目标时的轻拍不要挤进已有的双拍。
+function loafBeat(time) {
+  const t = time % 24
+  return t < 9 ? t - 2.8 : t - 13.4
+}
+
+function restingLoaf(time, look, tapAt) {
+  const p = loafPose(time, 1, false, look)
+  const lift = tapAt != null && Math.abs(loafBeat(tapAt)) > 1.9
+    ? 6.4 * tailTap(time - tapAt, .34, .11) : 0
+  const height = .78 * tailDoubleTap(loafBeat(time) / 1.17) + lift
+  // 尾根贴着臀侧，只提末两节。尾尖向外让开后腿，抬高时沿弧线回收。
+  p.tail[4] = add(p.tail[4], [-.12 * height, .31 * height, 0])
+  p.tail[5] = add(p.tail[5], [-.48 * height, height, -.022 * height ** 2])
+  return p
+}
+
+activities.loaf = (time, look) => restingLoaf(time, look)
+
+// 先侧耳，随后歪头停一会儿，回正后换边。爪、肩和尾巴沿用端坐的支撑。
+activities.tilt = (time, [x, y] = [0, 0]) => {
+  const p = controls('sit', time, 0, [0, 0], 0)
+  const t = time % 8.4
+  const left = hold(t, .44, .97, 2.1, 2.76)
+  const right = hold(t, 4.2, 4.64, 5.48, 6.12)
+  p.ears[0] += .72 * hold(t, .19, .29, .34, .58)
+  p.ears[1] += .65 * hold(t, 4, 4.09, 4.18, 4.39)
+  p.pupils = [1.55 * x, 1.4 * y + .48 * left - .36 * right]
+  aimFromNeck(p, .49 * x, -.075 - .4 * y - .07 * left + .1 * right, .34 * left - .26 * right)
+  seatedTail(p, time, 0, 0, false)
+  return p
+}
+
 // 以坐骨为支点，肩先落，脸颊最后贴住前爪。起身时沿同一条轨迹找回当前进度。
 function sleepShape(time) {
   const lean = ease(time, .67, 1.76)
@@ -844,14 +922,15 @@ function listen(p, time) {
     - .88 * hold(t - delay, 5.96, 6.14, 8.36, 8.77)
     + .55 * hold(t - delay, 11.37, 11.55, 12.95, 13.3)
   const look = glance(0), turn = glance(.095)
+  const height = delay => .74 * hold(t - delay, 1, 1.25, 3, 3.4)
+    - .92 * hold(t - delay, 6.02, 6.29, 8.32, 8.75)
+    + .96 * hold(t - delay, 11.25, 11.55, 12.85, 13.25)
+  const lift = height(.12)
   p.ears[1] += .95 * hold(t, .82, .93, 1.09, 1.34)
   p.ears[0] += .93 * hold(t, 5.82, 5.94, 6.14, 6.49)
-  p.pupils = [1.85 * look - .82 * turn, .53 * look]
+  p.pupils = [1.85 * look - .82 * turn, 1.63 * height(0) - .68 * lift]
   p.expression[1] += .55 * Math.abs(look) * (1 - p.expression[0]) * (1 - p.expression[1])
-  p.angles[0] += .73 * turn
-  p.angles[1] -= .12 * turn
-  p.angles[2] -= .13 * glance(.2)
-  p.head = add(p.head, [2.35 * turn, .72 * Math.abs(turn), -.92 * turn * turn])
+  aimFromNeck(p, .65 * turn, -.075 - .43 * lift, -.11 * glance(.2))
   return ease(Math.abs(look), 0, .5)
 }
 

@@ -9,9 +9,9 @@ const fullAction = $('fullAction')
 const layers = [...document.querySelectorAll('[data-layer]')]
 const guide = document.querySelector('dialog')
 const reduce = matchMedia('(prefers-reduced-motion: reduce)')
-const angles = { life: .15, sit: 0, stand: TAU / 9, wave: 0, stretch: 1.14, arch: 1.19, stalk: .46, highPaw: 1.08, lowPaw: 1.22, rearUp: 1.14, scratch: -.98, belly: 1.27, bellyStretch: 1.44, ball: 1.05, walk: 1, run: 1.14, sleep: .69, groom: .76, eat: .96, pet: .75, dream: .67, rollover: 1.03, rub: 1.28, chase: 0, ledge: 1.31, wall: 1.44 }
+const angles = { life: .15, sit: 0, tilt: 0, loaf: .35, stand: TAU / 9, wave: 0, stretch: 1.14, arch: 1.19, stalk: .46, highPaw: 1.08, lowPaw: 1.22, rearUp: 1.14, scratch: -.98, belly: 1.27, bellyStretch: 1.44, ball: 1.05, walk: 1, run: 1.14, sleep: .69, groom: .76, eat: .96, pet: .75, dream: .67, rollover: 1.03, rub: 1.28, chase: 0, ledge: 1.31, wall: 1.44 }
 const orbit = $('orbit')
-const pitches = { sleep: .48, arch: .09, stalk: .19, highPaw: .12, lowPaw: .15, rearUp: .13, scratch: .075, belly: .48, bellyStretch: .91, pet: .1, dream: .34, rollover: .34, rub: .52, eat: .28 }
+const pitches = { loaf: .13, sleep: .48, arch: .09, stalk: .19, highPaw: .12, lowPaw: .15, rearUp: .13, scratch: .075, belly: .48, bellyStretch: .91, pet: .1, dream: .34, rollover: .34, rub: .52, eat: .28 }
 const jumpAction = name => name === 'ledge' || name === 'wall'
 const yardAction = name => name === 'life' || jumpAction(name)
 const touchAction = name => !!orbit && !!touches[name]
@@ -47,8 +47,8 @@ let otherMaterial = { stroke: 0, blend: 1 }
 let ledge, sceneFrame, companion
 let landing = [0, 0]
 let mouse = [0, 0], position = [0, 0], spot = [0, 0], gait = 'sit'
-const framing = { life: 0, chase: 0, sit: 1, stand: 1, wave: 1, walk: .98, run: .82, stretch: .91, arch: .95, stalk: 1, highPaw: .95, lowPaw: .95, rearUp: .74, scratch: 1.04, belly: .96, bellyStretch: .95, sleep: 1.07, groom: 1, eat: .92, pet: 1, dream: 1.18, rollover: 1, rub: 1.07, ledge: 0, wall: 0 }
-const sampleTime = { life: 0, sit: 0, stand: 0, wave: 1.12, stretch: orbit ? 4.05 : 1.71, arch: 1.66, stalk: .78, highPaw: 1.22, lowPaw: 1.39, rearUp: 1.68, scratch: 1.5, belly: 2.6, bellyStretch: 2.16, ball: 4.82, walk: .22, run: .06, sleep: 4, groom: .88, eat: 1.06, pet: 1.08, dream: .78, rollover: 2.36, rub: 1.12, chase: 0, ledge: .88, wall: 1.33 }
+const framing = { life: 0, chase: 0, sit: 1, tilt: 1, loaf: 1.1, stand: 1, wave: 1, walk: .98, run: .82, stretch: .91, arch: .95, stalk: 1, highPaw: .95, lowPaw: .95, rearUp: .74, scratch: 1.04, belly: .96, bellyStretch: .95, sleep: 1.07, groom: 1, eat: .92, pet: 1, dream: 1.18, rollover: 1, rub: 1.07, ledge: 0, wall: 0 }
+const sampleTime = { life: 0, sit: 0, tilt: 1.12, loaf: 2, stand: 0, wave: 1.12, stretch: orbit ? 4.05 : 1.71, arch: 1.66, stalk: .78, highPaw: 1.22, lowPaw: 1.39, rearUp: 1.68, scratch: 1.5, belly: 2.6, bellyStretch: 2.16, ball: 4.82, walk: .22, run: .06, sleep: 4, groom: .88, eat: 1.06, pet: 1.08, dream: .78, rollover: 2.36, rub: 1.12, chase: 0, ledge: .88, wall: 1.33 }
 const chaseSize = () => action === 'wall' ? wallScale() : yardAction(action) ? yardScale() : min(width / 360, height / 300)
 const floorY = () => height * (yardAction(action) ? deck.floor : .38)
 const spotRange = () => height * .18
@@ -173,7 +173,7 @@ function poseOnLedge(dt) {
 const frameSpan = name => (moods[name] && name !== 'sit') || name === 'pet' || name === 'arch' || name === 'stalk' || (orbit && probes[name]) ? 212
   : name === 'eat' ? 194 : name === 'run' ? 171 : name === 'stretch' || name === 'bellyStretch' ? 180 : 141
 // 直身时给耳尖留白。整段动作共用一个取景中心，镜头不会随抬爪上下晃。
-const frameCenterY = name => name === 'rearUp' ? 63 : 54
+const frameCenterY = name => name === 'rearUp' ? 63 : name === 'loaf' ? 43 : 54
 
 function moveView(dt) {
   const view = viewMove
@@ -415,6 +415,8 @@ function sync() {
     : action === 'highPaw' ? '放慢到 0.25×，看它一边探头，一边把爪子分几次往后上方收。最后突然拍出，爪子从下巴底下收回来。'
     : action === 'lowPaw' ? '放慢到 0.25×，看第一次探爪停在哪里。第二次探得更远，轻轻碰一下球就缩回来。'
     : action === 'rearUp' ? '从侧面看，它先往后靠，抬起一只爪又缩回来，盯准球才轮流向前拍。'
+    : action === 'tilt' ? '留意它先动耳朵，再侧过脑袋。把鼠标移到头顶或爪边，看看它怎样抬头和低头。'
+    : action === 'loaf' ? '转到侧面看它怎样收起后腿，轮流把前爪折进胸下。移动鼠标，它会抬头看你。'
     : action === 'scratch' ? '从侧面看，后脚从后往前蹭耳朵下方。收腿时它会快速甩头，最后才收回前爪。'
     : action === 'eat' && layer === 3 ? '拖到斜上方看碗里的猫粮。它分四轮吃完，抬头张望时，碗里的余粮会保持不变。'
     : living && layer !== 3 ? tips[layer] : living
@@ -474,8 +476,10 @@ function setAction(next) {
   }
   const scene = yardAction(next) || next === 'chase'
   const wasScene = yardAction(action) || action === 'chase'
-  const preset = next in pitches || action in pitches || wasScene || !action
   const smoothView = playing && action && !scene && !wasScene
+  // 撑起身体时保留来向，避免相机转动掩盖猫自己的翻身。
+  const rising = smoothView && (next === 'sit' || next === 'stand')
+  const preset = !rising && (next in pitches || action in pitches || wasScene || !action)
   const mirror = playing && orbit && mirroredRoll(animator.control, next)
   const azimuth = mirror ? -angles[next] : angles[next]
   const target = preset ? pitches[next] ?? .038 : elevation
@@ -697,7 +701,7 @@ function showSheet(name) {
 for (const button of poseButtons) button.onclick = () => showSheet(button.dataset.pose)
 $('compare').onclick = () => {
   showGuide(true)
-  showSheet(['sit', 'wave', 'sleep', 'groom', 'scratch', 'dream', 'pet', 'rollover'].includes(action) ? 'sit' : 'stand')
+  showSheet(['sit', 'tilt', 'wave', 'sleep', 'groom', 'scratch', 'dream', 'pet', 'rollover'].includes(action) ? 'sit' : 'stand')
 }
 $('help').onclick = () => showGuide(false)
 guide.onclose = schedule

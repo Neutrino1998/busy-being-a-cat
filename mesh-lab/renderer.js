@@ -32,7 +32,10 @@ function buildRig(p, angle, time, thickness = 1, blend = 1, elevation = .038) {
       return [...project([x, 0, z]).slice(0, 2), y]
     }),
     skin: palette(CAT.bind, rig), toy: p.toy, view: basis.map(project), axes: rig.Head.axes.map(v => project(unit(v))),
-    contact: ease(max(p.rest[0], p.recline[0]), .03, .24), head, headScale: Math.hypot(...rig.Head.axes[0]), bones, bounds,
+    contact: max(ease(max(p.rest[0], p.recline[0]), .03, .24), .84 * ease(p.loaf[0], .25, .8)),
+    // 揣手时后腿像端坐一样折起，地面投影仍按趴卧的身长计算。
+    hindFold: clamp(p.seated[0] + loafHaunch(p.loaf[0]), 0, 1),
+    head, headScale: Math.hypot(...rig.Head.axes[0]), bones, bounds,
     clothContacts: [...p.chest, ...rig.ArmL0.origin, ...rig.ArmR0.origin],
     flutter: clamp(.056 * p.cloth[0] - .009 * p.cloth[1], -.09, .56), props: [p.dish[0], p.tongue[0]], pupils: [...p.pupils, open], expression: p.expression, seated: p.seated[0]
   }
@@ -283,7 +286,7 @@ void main(){
 const outlineFS = `#version 300 es
 precision highp float;
 uniform highp sampler2D paint, depth;
-uniform float radius, seated, contactWidth;
+uniform float radius, hindFold, contactWidth;
 uniform bool painted;
 uniform int samples;
 out vec4 outColor;
@@ -335,7 +338,7 @@ vec4 sampleAt(ivec2 pos){
       int limb=id==1?other:id;
       float along=float((id==1?adjacent:code)/10)/3.;
       // 坐卧时大腿折回腹侧，内轮廓从脚掌起笔。
-      float join=limb<6?1.55:mix(1.25,5.8,seated);
+      float join=limb<6?1.55:mix(1.25,5.8,hindFold);
       if(along<join||gap<.3)continue;
     }
     return line;
@@ -521,7 +524,7 @@ function makeRenderer(canvas) {
     gl.useProgram(post.id)
     gl.uniform1i(post.painted, painted)
     gl.uniform1f(post.radius, layer === 3 ? stroke * camera[2] * samples * (painted ? .42 : .5) : 0)
-    gl.uniform1f(post.seated, frame.seated)
+    gl.uniform1f(post.hindFold, frame.hindFold)
     gl.uniform1f(post.contactWidth, camera[2] * samples * 4.6)
     gl.uniform1i(post.samples, samples)
     gl.drawArrays(gl.TRIANGLES, 0, 3)

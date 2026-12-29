@@ -100,9 +100,11 @@ function skeleton(p, thickness = 1) {
   })
   // 从第一段椎骨的中点确定横轴，避免转髋时横轴与脊柱平行而翻面。
   const acrossHip = yaw(transverse, (1 - 1 / (back.length - 1)) * halfArc * curled)
+  // 揣手时肋腹铺在两肘之间，腰背保持圆润的连续轮廓。
+  const loaf = ease(p.loaf[0], .35, .98)
   const chest = chain('Spine', null, back, acrossHip, i => [
-    1 + sitting * [.53, .72, .58, .32, .14][i],
-    1 + sitting * [.12, .21, .16, .02, -.04][i] - [.18, .09, .15, .23, .26][i] * curled
+    1 + sitting * [.53, .72, .58, .32, .14][i] + .1 * loaf,
+    1 + sitting * [.12, .21, .16, .02, -.04][i] - [.18, .09, .15, .23, .26][i] * curled + [.03, .16, .20, .09, 0][i] * loaf
   ])
   // 拱背时让胸腹截面保持厚度，减少内侧随脊柱翻折。
   if (stretch) {

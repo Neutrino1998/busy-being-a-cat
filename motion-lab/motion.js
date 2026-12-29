@@ -109,6 +109,14 @@ function solvePose(control, previous) {
 const activities = {}, moods = {}
 const idleSit = (action, reaction) => action === 'sit' && moods.sit && (!reaction || reaction.state === 'wait')
 
+// 颈部支点在头心下方、略靠后。换朝向时保留这个点，让下巴、耳朵和头心一起走弧线。
+function aimFromNeck(p, pan, nod, tilt) {
+  const arm = ([y, x, z]) => yaw(pitch(roll([0, 18, 4], z), x), y)
+  const angles = [pan, nod, tilt]
+  p.head = add(p.head, difference(arm(angles), arm(p.angles)))
+  p.angles = angles
+}
+
 // 每一组目标都在猫身上定义，只有换动作才重置本地时间。
 function controls(action, time, phase, look, turn, focus, reaction) {
   if (activities[action]) return activities[action](time, look, reaction)
@@ -149,7 +157,7 @@ function controls(action, time, phase, look, turn, focus, reaction) {
     cloth: [.55 * breath, 0],
     lift: [raise, 0], // 右、左前爪各自的抬肘权重。
     toy: [-12, 76, 0],
-    bow: [bow], arch: [0],
+    bow: [bow], arch: [0], loaf: [0],
     tongue: [0], dish: [0], rest: [0, 0], recline: [0, 0, 0, 0],
     expression: [0, 0],
     squint: [stretch ? hold(s, 1.98, 2.115, 2.72, 2.91) : 0],
@@ -258,6 +266,9 @@ function controls(action, time, phase, look, turn, focus, reaction) {
     pose[front] = [shoulder, wrist, paw]
     const heel = upright ? [0, 11, -4 - 6 * kick + .32 * (pose.hip[2] - ankle[2])] : [0, 1.3, -12]
     pose[back] = [thigh, ankle, heel, toe]
+  }
+  if (listening && (look[0] || look[1])) {
+    aimFromNeck(pose, .58 * look[0], -.075 - .52 * look[1], -.08 * look[0])
   }
   if (focus) trackLight(pose, focus, tap, time)
   return pose
@@ -486,7 +497,7 @@ class Animator {
       leg[1][1] = max(max(6, floor) - 22 * c.recline[0], leg[1][1])
     }
     // 胸腹落地时尾尖还在绕行。等收头接近结束，末两节才直接跟随拍地轨迹。
-    const weight = idleSit(action, reaction) ? ease(reaction?.age ?? this.elapsed, .7, 1.25) : ease(c.rest[1], .95, 1)
+    const weight = idleSit(action, reaction) ? ease(reaction?.age ?? this.elapsed, .7, 1.25) : ease(max(c.rest[1], c.loaf[0]), .95, 1)
     if (weight) {
       for (const i of [4, 5]) {
         c.tail[i] = mix(c.tail[i], goal.tail[i], weight)

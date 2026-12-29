@@ -1,5 +1,5 @@
 // 每个动作只声明从哪种支撑进入。退出时看实际姿势，包含循环内部的起坐和翻身。
-const seatedEntries = new Set(['sit', 'wave', 'groom', 'scratch', 'sleep', 'dream', 'pet', 'rollover'])
+const seatedEntries = new Set(['sit', 'tilt', 'wave', 'groom', 'scratch', 'sleep', 'dream', 'pet', 'rollover'])
 const sleepDepth = t => {
   const { curl, tuck } = sleepShape(t)
   return curl + tuck
@@ -56,9 +56,12 @@ const onBack = action => action === 'belly' || action === 'rub' || action === 'b
 const mirroredRoll = (p, action) => onBack(action) && rolledLeft(p)
 
 Animator.connect = (start, action, focus, reaction) => {
-  const sitting = seatedEntries.has(action)
+  const loaf = action === 'loaf'
+  const sitting = seatedEntries.has(action) || (loaf && start.seated[0] > .5)
   const sleep = action === 'sleep' || action === 'dream'
   const belly = onBack(action)
+  const tuck = clamp(start.loaf[0], 0, 1)
+  const unfold = !loaf && tuck > .01
   const curled = start.rest[0] + start.rest[1]
   const rolled = start.recline[0] + Math.abs(start.recline[1]) / 2.76
   const waking = curled > .01 && !sleep
@@ -76,21 +79,23 @@ Animator.connect = (start, action, focus, reaction) => {
   const reaching = start.bow[0] > .02 && max(start.foreL[1][2], start.foreR[1][2]) > 33
   const compatible = stretching || (sleep && curled > .01) || (belly && rolled > .01)
   const recover = waking ? (folded - .67) * .51 : unrolling ? (7.34 - release) * .86
+    : unfold ? .97 * tuck : loaf && tuck > .01 ? 0
     : compatible || focus || clear < .1 ? 0 : reaching ? .62 : .24 + .22 * clear
   const distance = Math.abs(Number(sitting) - clamp(start.seated[0], 0, 1))
-  const change = distance > .035
+  // 揣手趴可从端坐直接收爪，也能撑回坐姿，骨盆全程贴地。
+  const change = distance > .035 && !(sitting && (loaf || unfold))
   const length = .66 * Math.sqrt(distance)
   const join = max(0, recover - (unrolling ? .24 : .16))
   const end = change ? join + length : recover
   // 支撑转换还在收尾时，下一段已经开始。没有额外的站立或端坐等待帧。
   const enter = max(0, end - (change ? min(.34, length * .6) : .21))
-  const proneStart = action === 'dream' || (belly && action !== 'belly')
-  const approach = !proneStart ? 0 : sleep ? (3.48 - folded) * .76 : 1.45 - flip
+  const proneStart = loaf || action === 'dream' || (belly && action !== 'belly')
+  const approach = !proneStart ? 0 : loaf ? (1 - tuck) * 1.52 : sleep ? (3.48 - folded) * .76 : 1.45 - flip
   const delay = enter + approach
   const offset = stretching ? phaseAt(t => ease(t, .42, 1.56), start.arch[0], .42, 1.56) + .04
     : action === 'sleep' ? folded : action === 'belly' ? flip : 0
   const direct = focus ? .14 : proneStart ? .24 : .32
-  const swing = !change && !sitting && !focus
+  const swing = !change && !sitting && !focus && !loaf
   // 伸到头顶的爪子需要时间绕开脸颊，按这一帧的伸展程度放慢收腕。
   const supported = waking || unrolling || change
   // 尾巴还在后脚正后方时，先沿臀部外侧绕过脚掌。
@@ -106,6 +111,7 @@ Animator.connect = (start, action, focus, reaction) => {
       if (rolledLeft(start)) mirrorPose(p)
       return p
     }
+    if (unfold) return loafPose(t, max(0, tuck - t / .97), sitting)
     if (!recover) return start
     const p = controls(start.seated[0] > .5 ? 'sit' : 'stand', 0, 0, [0, 0], 0)
     // 撤爪期间保留尾姿，避免在低头和坐下之间额外抬一次尾巴。
@@ -135,7 +141,8 @@ Animator.connect = (start, action, focus, reaction) => {
       // 从卧姿起步的动作先补齐躺下的路程。
       if (proneStart && approach > 0 && t < delay + .24) {
         const age = max(0, t - enter)
-        const prone = sleep ? activities.sleep(folded + age / .76) : activities.belly(flip + age)
+        const prone = loaf ? loafPose(age, min(1, tuck + age / 1.52), sitting)
+          : sleep ? activities.sleep(folded + age / .76) : activities.belly(flip + age)
         alignPose?.(prone)
         blendControls(goal, prone, ease(t, delay, delay + .24))
       }

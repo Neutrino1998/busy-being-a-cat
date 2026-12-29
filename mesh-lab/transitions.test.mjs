@@ -7,10 +7,10 @@ import { runInNewContext } from 'node:vm'
 const scripts = ['../motion-lab/math.js', 'skeleton.js', '../motion-lab/motion.js', 'activities.js', 'transitions.js', 'companion.js']
 const source = scripts.map(path => readFileSync(new URL(path, import.meta.url), 'utf8')).join('\n')
 const scene = { structuredClone, $: () => ({ value: .75 }), wrap: a => Math.atan2(Math.sin(a), Math.cos(a)) }
-const { Animator, mirrorPose, skeleton, palette, Companion, yaw, probes } = runInNewContext(
-  source + '\n;({ Animator, mirrorPose, skeleton, palette, Companion, yaw, probes })', scene)
+const { Animator, mirrorPose, skeleton, palette, Companion, yaw, probes, restingLoaf } = runInNewContext(
+  source + '\n;({ Animator, mirrorPose, skeleton, palette, Companion, yaw, probes, restingLoaf })', scene)
 
-const poses = { stand: 0, sit: 0, sleep: 4, belly: 2.6 }
+const poses = { stand: 0, sit: 0, loaf: 2, sleep: 4, belly: 2.6 }
 
 function play(cat, name, seconds) {
   for (let frame = 0; frame < Math.round(seconds * 120); frame++) {
@@ -24,7 +24,7 @@ function play(cat, name, seconds) {
   return cat.pose
 }
 
-test('四种支撑姿势的十二个方向均可到达', () => {
+test('五种支撑姿势之间可以双向切换', () => {
   for (const [from, at] of Object.entries(poses)) {
     for (const to of Object.keys(poses)) {
       if (from === to) continue
@@ -32,11 +32,94 @@ test('四种支撑姿势的十二个方向均可到达', () => {
       const p = play(cat, to, 4.9)
       const label = from + ' → ' + to
       assert.equal(p.seated[0] > .9, to === 'sit' || to === 'sleep', label)
+      assert.equal(p.loaf[0] > .95, to === 'loaf', label)
       assert.equal(p.rest[1] > .95, to === 'sleep', label)
       assert.equal(p.recline[0] > .95, to === 'belly', label)
       assert.ok(!cat.transition, label)
     }
   }
+})
+
+test('歪头从颈部侧倾，换边后回正，四爪始终着地', () => {
+  const cat = new Animator('sit')
+  const rest = cat.pose
+  for (const [seconds, side] of [[1.55, -1], [3.5, 1]]) {
+    const p = play(cat, 'tilt', seconds)
+    assert.ok(side * p.head[0] > 4)
+    assert.ok(Math.abs(p.head[0] + 18 * Math.sin(p.angles[2])) < .25)
+    for (const key of ['foreL', 'foreR', 'hindL', 'hindR']) {
+      assert.deepEqual(p[key].at(-1), rest[key].at(-1))
+    }
+  }
+  assert.ok(Math.abs(play(cat, 'sit', .8).head[0]) < .1)
+})
+
+test('端坐时能抬头看高处，也能低头看脚边', () => {
+  const cat = new Animator('sit')
+  const high = play(cat, 'sit', 1.7)
+  assert.ok(high.angles[1] < -.3 && high.pupils[1] > 0)
+  const low = play(cat, 'sit', 5.3)
+  assert.ok(low.angles[1] > .25 && low.pupils[1] < 0)
+  assert.ok(high.head[2] < low.head[2] && high.head[1] > low.head[1])
+})
+
+test('揣手趴从端坐直接伏下，前爪换边内扣，转头时腕部不跟着滑动', () => {
+  const cat = new Animator('sit')
+  let staggered = false
+  for (let i = 0; i < 70; i++) {
+    const p = play(cat, 'loaf', 1 / 30)
+    assert.ok(p.hip[1] < 23)
+    if (p.foreL[3][2] < p.foreL[2][2] && p.foreR[3][2] > p.foreR[2][2]) staggered = true
+  }
+  assert.ok(staggered)
+  const resting = cat.pose
+  for (const side of ['L', 'R']) {
+    const [, , wrist, paw] = resting['fore' + side]
+    assert.ok(wrist[1] < 8 && paw[2] < wrist[2] && Math.abs(paw[0]) < Math.abs(wrist[0]))
+    const [hip, knee, hock, ankle, toe] = resting['hind' + side]
+    assert.ok(hock[2] < hip[2] && ankle[2] > hock[2] && toe[2] > ankle[2])
+    assert.ok(Math.abs(ankle[0]) < Math.abs(hock[0]) && Math.abs(toe[0]) < Math.abs(knee[0]))
+    assert.ok(toe[1] < 7)
+  }
+  for (let i = 0; i < 120; i++) cat.step(1 / 120, 'loaf', [1, .6], 0, .75)
+  assert.ok(cat.pose.angles[0] > .45)
+  for (const key of ['foreL', 'foreR']) {
+    assert.ok(Math.hypot(...cat.pose[key][2].map((v, i) => v - resting[key][2][i])) < .05)
+  }
+  for (let i = 0; i < 45; i++) assert.ok(play(cat, 'sit', 1 / 30).hip[1] < 23)
+})
+
+test('揣手趴的尾尖两次触地，第二下较轻，前腕和尾根保持稳定', () => {
+  const cat = new Animator('loaf', 2.5)
+  const rest = cat.pose
+  const root = rest.tail.slice(0, 4).map(point => point.slice())
+  const heights = []
+  for (let i = 0; i < 60; i++) {
+    const p = play(cat, 'loaf', 1 / 30)
+    heights.push(skeleton(p).Tail12.end[1])
+    assert.deepEqual(p.tail.slice(0, 4), root)
+    for (const key of ['foreL', 'foreR']) assert.deepEqual(p[key][2], rest[key][2])
+  }
+  const first = Math.max(...heights.slice(0, 34))
+  const second = Math.max(...heights.slice(34))
+  assert.ok(first > 12 && second > 8 && second < first)
+  assert.ok(heights[34] < 6.1 && heights.at(-1) < 6.1)
+})
+
+test('换目标时可以补拍一次，不叠加到原有双拍上', () => {
+  const tip = (time, tapAt) => restingLoaf(time, [0, 0], tapAt).tail.at(-1)[1]
+  assert.ok(tip(10.34, 10) > tip(10.34) + 5)
+  assert.equal(tip(10.6, 10), tip(10.6))
+  assert.equal(tip(13.74, 13.4), tip(13.74))
+})
+
+test('收爪到一半改选，能顺着当前进度起身或再趴下', () => {
+  const cat = new Animator('stand')
+  const fold = play(cat, 'loaf', .9).loaf[0]
+  assert.ok(fold > .3 && fold < .7)
+  assert.ok(play(cat, 'stand', .32).loaf[0] < fold)
+  assert.ok(play(cat, 'loaf', 2).loaf[0] > .99)
+  assert.ok(play(cat, 'walk', 1.6).travel[0] > .99)
 })
 
 test('侧倒中改选，已撤销的睡觉和招手不会排队补播', () => {
