@@ -37,6 +37,7 @@ class Companion {
     this.rubStart = 0
     this.lastMove = -10
     this.caught = -10
+    this.lastBat = -10
     this.effort = 0
     this.charge = 0
     this.focus = 0
@@ -195,12 +196,15 @@ class Companion {
     return this.state === 'play' && !!this.target?.ball
   }
 
+  get finishingBat() {
+    return this.clock - this.lastBat < .15
+  }
+
   offerBall() {
     const ball = this.ball
     ball.push(ball.x > 6.8 ? -4.4 : 4.4, ball.y > 5 ? -2.2 : 1.55)
     this.effort = this.lash = 0
     this.taps = 0
-    this.lastBat = -10
     this.pursue({ ball: true, high: false })
   }
 
@@ -582,7 +586,11 @@ class Companion {
     spot = [x - width / 2, y - floorY() + (radius ? pad : 0)]
     if (!radius) showSpot()
     const [dx, dz] = groundOffset()
-    if (radius ? Math.abs(dx) > 24 && gait !== 'tap' : Math.abs(dx) > 12) paw = dx > 0 ? -1 : 1
+    if (radius) {
+      // 第一拍顺着来球选爪。拍中后先收爪，再按另一侧的爪垫重新对准球。
+      if (this.lastBallPaw) paw = this.finishingBat ? this.lastBallPaw : -this.lastBallPaw
+      else if (Math.abs(dx) > 24 && gait !== 'tap') paw = dx > 0 ? -1 : 1
+    } else if (Math.abs(dx) > 12) paw = dx > 0 ? -1 : 1
     let bearing = Math.atan2(dx, dz)
     if (!radius) {
       y -= pad
@@ -635,6 +643,7 @@ class Companion {
           const impulse = min(10, 1.15 * closing)
           ball.push(impulse * nx, impulse * ny)
           this.lastBat = this.caught = this.clock
+          this.lastBallPaw = side
           this.taps++
         }
       }
@@ -710,7 +719,7 @@ class Companion {
 
   play(dt) {
     if (this.chasingBall) {
-      this.hit = this.clock - this.lastBat < .15
+      this.hit = this.finishingBat
       if (!this.hit) {
         if (this.taps >= 5 && !drag) {
           this.enter('proud')

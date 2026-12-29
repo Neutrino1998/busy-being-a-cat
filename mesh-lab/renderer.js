@@ -156,22 +156,25 @@ vec3 expression(vec3 fur){
   vec3 lidInk=painted?fur*.34:ink;
   vec3 p=face*(local-center);
   float turn=atan(face[0].z,face[2].z);
-  float shift=sign(turn)*(.18*smoothstep(0.,.85,abs(turn))+.27*smoothstep(.86,1.57,abs(turn)));
+  // 一对眼眶共用一条眼轴。侧视时只校正整组的朝向和中点深度。
+  float shift=sign(turn)*.7*smoothstep(.23,1.8,abs(turn));
   float lat=.66*asin(clamp(face[1].z,-1.,1.));
   vec3 right=vec3(cos(shift),0.,-sin(shift));
   vec3 middle=vec3(sin(shift)*cos(lat),sin(lat),cos(shift)*cos(lat));
   vec2 up=normalize((face*cross(middle,right)).xy);
+  float depth=24.45+7.45*smoothstep(.50,1.18,abs(turn));
+  vec3 midpoint=middle*vec3(27.,19.,depth)+vec3(0.,.5,0.);
+  vec2 delta=p.xy-(face*midpoint).xy;
+  vec2 halfSpan=12.75*(face*right).xy;
   for(int i=0;i<2;i++){
     float side=i==0?-1.:1.;
-    vec3 axis=middle*cos(.439)+side*right*sin(.439);
-    float facing=(face*axis).z;
-    if(facing<.23)continue;
-    float edge=1.-smoothstep(.23,.59,facing);
-    vec3 anchor=face*(axis*vec3(30.,21.,27.)+vec3(0.,.5,0.));
-    vec2 delta=p.xy-anchor.xy*(mix(.91,1.,smoothstep(.45,.85,facing))+.55*edge);
-    float width=mix(.59,1.,smoothstep(.43,.89,facing));
-    vec2 q=vec2(dot(delta,vec2(up.y,-up.x))/width,dot(delta,up));
-    q.x/=1.-.3*edge;
+    vec2 offset=delta-side*halfSpan;
+    // 眼尾沿脸侧收窄。大俯角时轮廓遮不完远眼，末段也收短上下缘。
+    float facing=cos(turn-.72*shift-side*.439);
+    float visible=smoothstep(.16,.40,facing);
+    if(visible<.04)continue;
+    float width=mix(.54,1.,smoothstep(.37,.91,facing));
+    vec2 q=vec2(dot(offset,vec2(up.y,-up.x)),dot(offset,up))/vec2(width*visible,sqrt(visible));
     float shut=painted?smoothstep(.22,.8,1.-eyes.z):1.-eyes.z;
     float frown=expressionParams.x*(1.-shut);
     // 上睑沿弧线落下，下睑只微微抬起。闭合时两条弧在原来的眼角汇合。

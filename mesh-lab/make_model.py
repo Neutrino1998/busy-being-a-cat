@@ -154,6 +154,7 @@ def head():
     # One continuous surface from cheek to ear. The underside flattens towards the jaw.
     rings = []
     origin = rig.data.bones['Head'].head_local
+    tip_height = 35.55
     # Horizontal sections: height, half width, half depth. The ear lift is zero at the cheek.
     profile = [(-22.6,3,3),(-22.5,10,9),(-21.4,16,15),(-19,22,20),(-15,27,24.7),
                (-10,29.8,27),(-4,30.9,27.8),(1,30.3,27.2),(6,28.5,25.7),
@@ -164,13 +165,18 @@ def head():
         ring = []
         for u in circle(72):
             x, z = width*sin(u), depth*cos(u)
-            peak = 35.55-1.33*(sqrt((abs(x)-19.8)**2+1.9)-1.38)
+            peak = tip_height - 1.33 * (sqrt((abs(x)-19.8)**2+1.9)-1.38)
             mask = exp(-((z+4.5)/9.2)**2)
             lift = max(0, peak-level)*min(1, max(0, (level-10)/6)**.66)*mask
             # Offset the outer edge of each ear, leaving a small notch at the temple.
             x += (1 if x > 0 else -1)*lift*min(.29,max(0,(abs(x)-19.2)*.064))
             y = level + lift
-            ear = min(1, max(0, (y-15)/14))*min(1, max(0, (abs(x)-6)/8))
+            # Sweep the tip forward and bow the rear edge, keeping the front nearly straight.
+            lateral = min(1, max(0, (abs(x) - 6) / 8))
+            height = max(0, (y - 12) / (tip_height - 12))
+            rear = min(1, max(0, -(z + 1) / 6))
+            z += lateral * (3.35 * height**2 - .75 * rear * sin(pi * height))
+            ear = min(1, max(0, (y-15)/14)) * lateral
             weights = {'Head': 1-ear, 'EarL' if x < 0 else 'EarR': ear}
             ring.append((origin + blender([x,y,z]), weights))
         rings.append(ring)

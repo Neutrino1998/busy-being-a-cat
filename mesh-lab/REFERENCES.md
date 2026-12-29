@@ -12,6 +12,7 @@
 | [Cat Cursor](https://github.com/brocketdesign/cat-cursor) | 鼠标跟随、摆姿势和画角色如何分工 | 参考它拆分 Follower、Pose、Rig 和 Renderer 的思路。这里用浏览器事件、JavaScript 和 WebGL2 独立实现，交互限于网页画布 |
 | [多伦多大学的参数曲线讲义](https://www.dgp.toronto.edu/~karan/courses/csc418/fall_2002/notes/curves.html) | 怎样用少量控制点画出连续的尾巴 | [三次 B 样条](../motion-lab/math.js)控制中心线。距离场版沿它排胶囊，网格版沿它排尾骨。身体表面的光顺另由 Blender 细分完成 |
 | [View-Dependent Geometry](https://www.eecs.umich.edu/courses/eecs498-2/papers/rademacher99.pdf) | 同一刚性模型很难满足每张插画里的脸部比例 | 借鉴随视角调整造型的思路。网页在[面部着色器](renderer.js)中小幅调整双眼共用的投影，保留统一眼距。没有为每个角度制作一套网格 |
+| [《GUILTY GEAR Xrd》角色建模讲座第三部分报道](https://gamemakers.jp/article/2025_05_22_103962/) · [Lasengle 的视角驱动变形访谈](https://cgworld.jp/special-feature/202611-lasengle.html) | 斜侧脸怎样保留近眼轮廓，让远眼自然绕向脸侧 | 前者讲眼尾顺着眼球向后弯，后者介绍随镜头修正五官。黑猫把视角修正施加在双眼共用的中点和眼轴上，每只眼只改变形状和可见范围。用连续转头检查投影眼距 |
 
 有关胶囊接缝为什么会鼓起、眼睛如何落到椭球表面，可以继续读[原型的几何推导](../motion-lab/README.md#为什么关节处容易起波浪)和 [PBRT 的球面求交](https://www.pbr-book.org/4ed/Shapes/Spheres)。网格版直接在头部三角形上画眼睛。
 
