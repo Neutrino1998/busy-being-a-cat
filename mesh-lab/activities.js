@@ -144,9 +144,14 @@ activities.bellyStretch = time => {
   p.hip = add(p.hip, [2 * counter + 4 * arch, -1.6 * settle, -8 * push])
   const chest = p.chest
   p.chest = add(chest, [-3 * turn + settle, -turn, 2 * reach + 3 * arch])
-  // 后脑贴着地面向背侧滚，颈部先给两只前爪让出同一侧的空间。
-  p.head = mix(p.head, [23 + 5 * arch, 29.1, 43 - arch + 3 * settle], reach)
-  p.angles = mix(p.angles, [-1.28 - .26 * arch, -.18 - .28 * turn, -1.43 + .65 * turn - .16 * arch + .19 * extra], reach)
+  // 下巴先抬，头心绕颈根沿地面转。前爪伸直后再仰到最远。
+  const lift = hold(t, .02, 1.02, 4.88, 6.22)
+  const [x, , z] = yaw(difference(p.head, chest), .9 * reach + .15 * arch)
+  const length = 1 + .08 * reach
+  p.head = [p.chest[0] + length * x, p.head[1] + 1.6 * reach, p.chest[2] + length * z]
+  p.angles[0] -= .13 * arch
+  p.angles[1] -= .5 * lift + .34 * turn + .26 * arch
+  p.angles[2] += .69 * turn + .16 * extra
   p.squint[0] = hold(t, .06, .23, 5.51, 5.83)
   p.ears = [.6 * reach, .53 * reach + .65 * hold(t, 4.8, 4.92, 4.98, 5.18)]
   for (const side of [-1, 1]) {

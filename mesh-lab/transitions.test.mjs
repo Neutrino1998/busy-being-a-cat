@@ -117,8 +117,13 @@ test('躺着伸腰时腰向腹侧反弓，后脑和两只后脚在弧线的另�
       mirrorBelly(cat.control)
       cat.alignPose = mirrorBelly
     }
-    const p = play(cat, 'bellyStretch', 2.4)
+    // 起势时脸已经转向爪尖。伸到最远时检查头骨朝向，单独移动头心也能画出弧线。
+    const early = skeleton(play(cat, 'bellyStretch', .75))
+    assert.ok(early.Head.axes[2][2] > .55)
+    const p = play(cat, 'bellyStretch', 1.65)
     const bones = skeleton(p)
+    const [, crown, face] = bones.Head.axes
+    assert.ok(side * crown[0] > .9 && face[1] > .65)
     const midX = (bones.Spine0.origin[0] + bones.Spine4.end[0]) / 2
     assert.ok(side * (bones.Spine2.end[0] - midX) < -8)
     const center = (p.chest[0] + p.hip[0]) / 2
