@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 420" width="420" height="420" role="img" aria-label="歪头" data-pose="05-head-tilt">
+  <title>Busy Being a Cat 黑猫 · 歪头</title>
+  <desc>基于已确认姿态手工描绘的分层 SVG。无嘴巴，大眼睛，赭棕色领巾。</desc>
+  <g data-pivot="211 378" data-part="body">
+    <path d="M163 195 C143 222 124 262 119 292 C114 320 119 335 141 341 C161 356 197 368 238 368 C270 368 293 355 296 333 C300 305 282 266 270 244 L262 220 Z" fill="#292724" stroke="#1F0909" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M214 290 L214 358 C214 375 234 384 253 381 C267 381 273 375 271 369 C272 362 267 357 254 352 L262 284 Z" fill="#292724" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M262 284 L254 352 C267 357 272 362 271 369 C273 375 267 381 253 381 C234 384 214 375 214 358" fill="none" stroke="#1F0909" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M170 287 L181 343 C184 359 182 374 193 380 C204 386 225 383 230 377 C235 369 230 362 223 359 L218 296 Z" fill="#292724" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M170 287 L181 343 C184 359 182 374 193 380 C204 386 225 383 230 377 C235 369 230 362 223 359 L218 296" fill="none" stroke="#1F0909" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" />
+    <g data-pivot="120 325" data-part="tail">
+      <path d="M119 296 C105 284 90 296 84 312 C73 342 89 369 116 380 C139 389 164 389 184 383 C195 380 201 374 201 366 C201 355 194 349 183 349 C168 349 154 349 141 343 C123 337 116 319 119 296 Z" fill="#292724" stroke="#1F0909" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" />
+    </g>
+    <path d="M157 195 C176 207 221 219 266 213 C254 231 222 245 202 257 L153 215 Q146 205 157 195 Z" fill="#9C7050" stroke="#1F0909" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" />
+    <g data-pivot="260 226" data-part="cloth">
+      <path d="M260 225 C280 219 300 233 306 255 C284 261 266 250 260 225 Z" fill="#9C7050" stroke="#1F0909" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" />
+    </g>
+    <g data-pivot="219 225" data-part="head">
+      <g transform="translate(-2 6)">
+        <path d="M164 84 C167 62 181 35 193 24 C205 12 227 56 230 78 C248 81 266 89 278 102 C300 90 326 85 337 91 C346 98 331 139 310 159 C315 186 300 207 278 218 C249 231 217 221 188 207 C158 196 136 181 132 156 C125 126 138 101 164 84 Z" fill="#292724" stroke="#1F0909" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" />
+        <g data-eye="" data-cx="185" data-cy="135">
+          <g data-open-eye="">
+            <defs>
+              <clipPath id="05-head-tilt-eye-0" clipPathUnits="userSpaceOnUse">
+                <ellipse cx="185" cy="135" rx="30" ry="31" />
+              </clipPath>
+            </defs>
+            <ellipse cx="185" cy="135" rx="30" ry="31" fill="#F3EEE3" />
+            <g clip-path="url(#05-head-tilt-eye-0)">
+              <g data-pupil="">
+                <ellipse cx="186.5" cy="135.4" rx="23.1" ry="24.18" fill="#1F1E1B" />
+              </g>
+            </g>
+            <ellipse cx="185" cy="135" rx="30" ry="31" fill="none" stroke="#1F0909" stroke-width="4.5" />
+          </g>
+          <g opacity="0" data-closed-eye="">
+            <path d="M 166.4,135 Q 185,151.12 203.6,135" fill="none" stroke="#F3EEE3" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" />
+          </g>
+        </g>
+        <g data-eye="" data-cx="257" data-cy="166">
+          <g data-open-eye="">
+            <defs>
+              <clipPath id="05-head-tilt-eye-1" clipPathUnits="userSpaceOnUse">
+                <ellipse cx="257" cy="166" rx="30" ry="31" />
+              </clipPath>
+            </defs>
+            <ellipse cx="257" cy="166" rx="30" ry="31" fill="#F3EEE3" />
+            <g clip-path="url(#05-head-tilt-eye-1)">
+              <g data-pupil="">
+                <ellipse cx="255.5" cy="166.4" rx="23.1" ry="24.18" fill="#1F1E1B" />
+              </g>
+            </g>
+            <ellipse cx="257" cy="166" rx="30" ry="31" fill="none" stroke="#1F0909" stroke-width="4.5" />
+          </g>
+          <g opacity="0" data-closed-eye="">
+            <path d="M 238.4,166 Q 257,182.12 275.6,166" fill="none" stroke="#F3EEE3" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" />
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

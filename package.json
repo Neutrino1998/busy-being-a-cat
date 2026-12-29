@@ -1,0 +1,9 @@
+{
+  "name": "busy-being-a-cat",
+  "private": true,
+  "description": "A black cat, a sunny courtyard and a procedural animation lab.",
+  "scripts": {
+    "test": "node --test",
+    "build": "node mesh-lab/export.mjs"
+  }
+}

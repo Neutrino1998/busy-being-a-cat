@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1254 1254" width="1254" height="1254" role="img" aria-labelledby="motion-title motion-desc">
+  <title id="motion-title">Busy Being a Cat 黑猫 · 轻微跟随与呼吸</title>
+  <desc id="motion-desc">已确认的基础形象与配色，拆分为头、眼睛、身体、尾巴和布尾图层。</desc>
+  <defs>
+    <clipPath id="eye-boundaries" clipPathUnits="userSpaceOnUse">
+      <path d="M 490,311 C 540,306 579,338 588,385 C 600,437 568,487 519,495 C 466,505 421,475 408,425 C 394,373 429,320 478,313 C 482,312 486,311 490,311 Z" />
+      <path d="M 741,310 C 793,305 834,338 845,387 C 857,439 824,486 773,494 C 720,503 674,475 661,427 C 647,375 677,325 725,313 C 731,312 736,311 741,310 Z" />
+    </clipPath>
+  </defs>
+  <g id="rig-breath" transform="translate(0 0)">
+    <path id="body-fill" fill="#292724" d="M 443,604 L 431,631 C 404,699 355,778 327,862 C 319,884 312,909 308,932 C 308,970 308,1010 331,1038 C 356,1069 414,1075 478,1072 C 522,1071 563,1074 594,1092 C 622,1110 636,1138 615,1156 C 635,1158 655,1164 678,1159 C 710,1170 752,1168 768,1147 C 773,1140 775,1135 773,1131 C 803,1133 836,1131 861,1120 C 926,1091 956,1040 955,969 C 954,868 900,746 814,641 L 801,608 Z" />
+    <g id="rig-tail" transform="rotate(0 308 932)">
+      <path id="tail-fill" fill="#292724" d="M 308,932 C 266,946 231,980 226,1026 C 220,1076 236,1122 278,1153 C 317,1183 384,1188 454,1186 C 523,1184 591,1180 615,1156 C 636,1138 622,1110 594,1092 C 563,1074 522,1071 478,1072 C 414,1075 356,1069 331,1038 C 308,1010 307,969 308,932 Z" />
+      <path id="tail-contour" d="M 308,932 C 266,946 231,980 226,1026 C 220,1076 236,1122 278,1153 C 317,1183 384,1188 454,1186 C 523,1184 591,1180 615,1156 C 636,1138 622,1110 594,1092 C 563,1074 522,1071 478,1072 C 414,1075 356,1069 331,1038 C 308,1010 307,969 308,932 Z" fill="none" stroke="#1F0909" stroke-width="20" stroke-linecap="round" stroke-linejoin="round" />
+    </g>
+    <path id="front-paw-fill" fill="#292724" d="M 635,913 L 636,1094 C 635,1126 646,1150 678,1159 C 710,1170 752,1168 768,1147 C 786,1123 767,1088 725,1085 L 740,1086 C 748,1018 762,947 777,880 Z" />
+    <g id="rig-body-lines" fill="none" stroke="#1F0909" stroke-width="20" stroke-linecap="round" stroke-linejoin="round">
+      <path id="body-contour" d="M 431,631 C 404,699 355,778 327,862 C 319,884 312,909 308,932 M 860.258,703.710 C 918.946,792.516 954.194,887.581 955,969 C 956,1040 926,1091 861,1120 C 836,1131 803,1133 773,1131" />
+      <path id="left-leg" stroke-width="18" d="M 494,880 C 507,942 516,1007 526,1074" />
+      <path id="right-leg" stroke-width="18" d="M 777,880 C 762,947 748,1018 740,1086" />
+    </g>
+    <path id="front-paw-contour" stroke-width="18" d="M 635,913 L 636,1094 C 635,1126 646,1150 678,1159 C 710,1170 752,1168 768,1147 C 786,1123 767,1088 725,1085" fill="none" stroke="#1F0909" stroke-linecap="round" stroke-linejoin="round" />
+    <g id="rig-scarf" stroke="#1F0909" stroke-width="20" stroke-linecap="round" stroke-linejoin="round">
+      <path id="scarf-front-fill" fill="#9C7050" d="M 444,591 C 539,606 711,614 807,596 C 816,622 777,663 718,701 L 653,738 C 640,746 630,744 617,736 C 575,712 537,684 502,668 C 474,654 441,637 433,625 C 420,611 431,594 444,591 Z" stroke="none" />
+      <path id="scarf-front-contour" d="M 437,596 C 423,601 425,617 433,625 C 441,637 474,654 502,668 C 537,684 575,712 617,736 C 630,744 640,746 653,738 L 718,701 C 766,670 803,634 807,610" fill="none" />
+      <g id="rig-cloth" transform="rotate(0 805 607)">
+        <path id="scarf-tail" fill="#9C7050" d="M 803,600 C 843,597 888,616 918,646 C 945,672 957,701 961,711 C 934,725 886,718 855,701 C 830,683 812,648 803,600 Z" />
+      </g>
+    </g>
+    <g id="rig-head" transform="translate(0 0) rotate(0 630 610)">
+      <path id="head-fill" fill="#292724" d="M 370,310 C 356,242 358,149 383,95 C 391,78 400,72 410,76 C 443,90 498,151 539,209 C 594,191 655,190 712,209 C 752,142 799,91 840,77 C 851,71 858,79 866,93 C 898,144 904,229 888,311 C 918,347 939,392 934,446 C 931,507 898,547 846,577 C 795,608 724,622 654,626 C 563,631 469,612 404,582 C 349,557 321,514 323,456 C 315,403 334,348 370,310 Z" />
+      <path id="head-contour" d="M 370,310 C 356,242 358,149 383,95 C 391,78 400,72 410,76 C 443,90 498,151 539,209 C 594,191 655,190 712,209 C 752,142 799,91 840,77 C 851,71 858,79 866,93 C 898,144 904,229 888,311 C 918,347 939,392 934,446 C 931,507 898,547 846,577 C 795,608 724,622 654,626 C 563,631 469,612 404,582 C 349,557 321,514 323,456 C 315,403 334,348 370,310 Z" fill="none" stroke="#1F0909" stroke-width="20" stroke-linecap="round" stroke-linejoin="round" />
+      <g id="rig-open-eyes" transform="translate(0 404) scale(1 1) translate(0 -404)" opacity="1">
+        <g id="rig-eye-whites" stroke="#1F0909" stroke-width="13" stroke-linejoin="round">
+          <path id="left-eye" fill="#F3EEE3" d="M 490,311 C 540,306 579,338 588,385 C 600,437 568,487 519,495 C 466,505 421,475 408,425 C 394,373 429,320 478,313 C 482,312 486,311 490,311 Z" />
+          <path id="right-eye" fill="#F3EEE3" d="M 741,310 C 793,305 834,338 845,387 C 857,439 824,486 773,494 C 720,503 674,475 661,427 C 647,375 677,325 725,313 C 731,312 736,311 741,310 Z" />
+        </g>
+        <g id="rig-pupil-clip" clip-path="url(#eye-boundaries)">
+          <g id="rig-pupils" transform="translate(0 0)" stroke="none">
+            <ellipse id="left-pupil" fill="#1F1E1B" cx="506" cy="404" rx="66.5" ry="69.5" />
+            <ellipse id="right-pupil" fill="#1F1E1B" cx="745" cy="404" rx="68" ry="69" />
+          </g>
+        </g>
+        <g id="rig-eye-rims" fill="none" stroke="#1F0909" stroke-width="13" stroke-linejoin="round">
+          <path d="M 490,311 C 540,306 579,338 588,385 C 600,437 568,487 519,495 C 466,505 421,475 408,425 C 394,373 429,320 478,313 C 482,312 486,311 490,311 Z" />
+          <path d="M 741,310 C 793,305 834,338 845,387 C 857,439 824,486 773,494 C 720,503 674,475 661,427 C 647,375 677,325 725,313 C 731,312 736,311 741,310 Z" />
+        </g>
+      </g>
+      <g id="rig-closed-eyes" opacity="0" fill="none" stroke="#F3EEE3" stroke-width="15" stroke-linecap="round">
+        <path d="M 445,402 Q 499,442 557,402" />
+        <path d="M 687,402 Q 745,442 804,402" />
+      </g>
+    </g>
+  </g>
+</svg>

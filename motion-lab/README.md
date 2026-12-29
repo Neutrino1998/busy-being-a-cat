@@ -2,11 +2,11 @@
 
 本页讲解距离场原型。后续网格版沿用了基础动作和页面控制，换用了 Blender 网格与骨骼蒙皮。两版对照见[技术路线](../mesh-lab/TECHNIQUE.md)，相关论文和项目见[参考资料与取舍](../mesh-lab/REFERENCES.md)。
 
-[打开互动页](index.html) · [对比网格版](../mesh-lab/index.html) · [返回素材总览](../catalog.html) · [端坐设定](references/seated.png) · [站立设定](references/standing.png)
+[打开互动页](index.html) · [对比网格版](../mesh-lab/index.html) · [返回素材总览](../index.html) · [端坐设定](references/seated.png) · [站立设定](references/standing.png)
 
 浏览器直接打开 `index.html` 即可。需要 WebGL2，无需构建、后端或联网。交互只在预览区内生效。系统开启「减少动态效果」时默认暂停，点击播放即可启动。页面隐藏或打开「原理手册」「设定对照」时，动画时钟停止。
 
-实验参考 [Cat Cursor](https://github.com/brocketdesign/cat-cursor) 的几何与动画思路，用 JavaScript、WebGL2 和 GLSL 独立实现。黑猫的两张四视图以[项目吉祥物](../base/mascot-rig.svg)为原型，由 ImageGen 生成并经人工选定。图片只在对照面板上排显示。下排和主画布共用实时绘制代码，产品 SVG 与欢迎页动效保持独立。
+实验参考 [Cat Cursor](https://github.com/brocketdesign/cat-cursor) 的几何与动画思路，用 JavaScript、WebGL2 和 GLSL 独立实现。黑猫的两张四视图以[黑猫原画](../artwork/mascot-rig.svg)为原型，由 ImageGen 生成并经人工选定。图片只在对照面板上排显示。下排和主画布共用实时绘制代码。
 
 ## 先看坐立，再看动作
 

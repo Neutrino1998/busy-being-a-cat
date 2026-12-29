@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 420" width="420" height="420" role="img" aria-label="吃饭" data-pose="03-eating">
+  <title>Busy Being a Cat 黑猫 · 吃饭</title>
+  <desc>基于已确认姿态手工描绘的分层 SVG。无嘴巴，大眼睛，赭棕色领巾。</desc>
+  <g data-pivot="189 326" data-part="body">
+    <g data-pivot="119 281" data-part="tail">
+      <path d="M106 267 C75 278 64 253 73 234 C82 213 77 202 63 201 C40 199 26 224 27 248 C26 282 51 307 83 309 C105 311 123 297 130 286 Z" fill="#292724" stroke="#1F0909" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" />
+    </g>
+    <path d="M279 166 C254 138 219 126 191 131 C150 135 117 160 103 191 C90 218 93 252 104 278 L117 321 C122 337 148 332 172 333 C191 333 199 324 192 310 C207 322 224 330 243 328 L304 302 Z" fill="#292724" stroke="#1F0909" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M166 232 C184 251 181 277 162 299 C179 294 194 306 192 320 M172 319 L173 330" fill="none" stroke="#1F0909" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M199 264 C195 285 198 318 205 327 C219 332 237 331 248 325 L253 280 Z" fill="#292724" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M200 308 C201 317 201 323 205 327 C219 332 237 331 248 325" fill="none" stroke="#1F0909" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" />
+    <g data-pivot="209 247" data-part="cloth">
+      <path d="M203 246 C198 266 200 292 214 304 L238 281 Z" fill="#9C7050" stroke="#1F0909" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" />
+    </g>
+    <path d="M218 254 Q282 269 345 262 L302 308 L248 301 Z" fill="#9C7050" stroke="#1F0909" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" />
+    <g data-pivot="294 278" data-part="head">
+      <path d="M215 212 C209 191 210 160 219 149 C226 139 254 158 271 174 C292 162 311 164 332 172 C347 154 367 138 378 139 C389 146 388 181 381 206 C395 232 393 254 377 274 C359 294 327 302 295 298 C262 296 226 285 212 269 C199 253 200 230 215 212 Z" fill="#292724" stroke="#1F0909" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" />
+      <path d="M242 253 C255 267 273 268 286 258 M324 256 C337 268 354 269 366 256" fill="none" stroke="#F3EEE3" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" />
+    </g>
+  </g>
+  <g data-pivot="307 340" data-part="bowl">
+    <path d="M236 291 C264 283 351 283 376 291 C381 293 382 295 383 301 L392 333 C373 348 262 348 224 337 C220 336 222 331 223 328 L231 300 Q232 293 236 291 Z" fill="#F3EEE3" stroke="#1F0909" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" />
+    <ellipse cx="307" cy="294" rx="61" ry="5" fill="#1F0909" />
+    <path d="M258 294 C259 280 273 275 284 285 C291 274 309 280 312 288 C320 276 335 278 340 288 C347 277 361 282 363 294 Z" fill="#9C7050" stroke="#1F0909" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M249 295 Q308 301 367 294" fill="none" stroke="#1F0909" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" />
+  </g>
+</svg>

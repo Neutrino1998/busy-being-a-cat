@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>黑猫动作实验室 · ArtifactFlow</title>
+  <title>黑猫动作实验室 · Busy Being a Cat · 小猫在忙</title>
   <link rel="stylesheet" href="style.css">
   <script defer src="math.js"></script>
   <script defer src="rig.js"></script>
@@ -26,11 +26,11 @@
     <symbol id="book" viewBox="0 0 24 24"><path d="M2 5q5-2 10 1 5-3 10-1v14q-5-2-10 1-5-3-10-1zM12 6v14"/></symbol>
   </svg>
   <header>
-    <div class="brand"><svg><use href="#cat"/></svg><span>ArtifactFlow</span></div>
+    <div class="brand"><svg><use href="#cat"/></svg><span>Busy Being a Cat</span></div>
     <h1>黑猫动作实验室</h1>
     <nav>
       <button id="help"><svg><use href="#book"/></svg>原理手册</button>
-      <a href="../catalog.html">素材总览<svg viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11"/></svg></a>
+      <a href="../index.html">素材总览<svg viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11"/></svg></a>
     </nav>
   </header>
   <main>
@@ -66,7 +66,7 @@
           <span id="hint">左右拖动旋转</span>
           <button id="angle" title="回到正面" aria-label="回到正面"><svg><use href="#turn"/></svg><span>0°</span></button>
         </div>
-        <p id="error" role="alert" hidden>当前浏览器没有成功启动 WebGL2。请使用支持硬件加速的新版 Safari 或 Chrome。<a href="../base/demo.html">查看 SVG 版</a></p>
+        <p id="error" role="alert" hidden>当前浏览器没有成功启动 WebGL2。请使用支持硬件加速的新版 Safari 或 Chrome。<a href="../index.html#artwork">查看猫咪原画</a></p>
       </div>
       <div id="actions" role="group" aria-label="选择动作">
         <button data-action="sit" aria-pressed="true"><canvas></canvas>端坐</button>
@@ -155,7 +155,7 @@
     <p>暂停「招手」，从正面慢慢转到侧面。肩根藏在领巾下，举起的爪子却能挡住脸。两者在画面上挨得很近时，仍然各有一条轮廓。两眼在脸上隔着固定的角度，远眼的眼白、瞳孔和眼圈会一起变窄、隐去。</p>
     <h3>05　先看见光点，再伸爪</h3>
     <p>选「追光」，用 0.25× 播放。让光点从右下移到左上，再停住。视线先追目标，身体沿地面转向，支撑爪落稳后另一只爪再拍下。光点靠近爪垫中心才会亮，爪子从上方掠过时也能看出差别。</p>
-    <p class="ref">本页用 JavaScript 算动作，用 WebGL2 逐像素绘图。技术参考 <a href="https://github.com/brocketdesign/cat-cursor" target="_blank" rel="noreferrer">Cat Cursor ↗</a> 和 <a href="https://web.cs.ucdavis.edu/~neff/papers/CAT_MiG.pdf#page=6" target="_blank" rel="noreferrer">家猫动画论文 ↗</a>，造型来自 <a href="../base/mascot-rig.svg">ArtifactFlow 黑猫原画</a>。</p>
+    <p class="ref">本页用 JavaScript 算动作，用 WebGL2 逐像素绘图。技术参考 <a href="https://github.com/brocketdesign/cat-cursor" target="_blank" rel="noreferrer">Cat Cursor ↗</a> 和 <a href="https://web.cs.ucdavis.edu/~neff/papers/CAT_MiG.pdf#page=6" target="_blank" rel="noreferrer">家猫动画论文 ↗</a>，造型来自 <a href="../artwork/mascot-rig.svg">Busy Being a Cat 黑猫原画</a>。</p>
     </section>
   </dialog>
 </body>

@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 420" width="420" height="420" role="img" aria-label="蜷睡" data-pose="01-sleeping">
+  <title>Busy Being a Cat 黑猫 · 蜷睡</title>
+  <desc>基于已确认姿态手工描绘的分层 SVG。无嘴巴，大眼睛，赭棕色领巾。</desc>
+  <g data-pivot="207 322" data-part="body">
+    <path d="M183 146 C138 137 89 153 61 183 C32 211 23 250 37 282 C55 319 103 334 157 329 L274 320 C309 300 295 239 261 197 C237 169 211 151 183 146 Z" fill="#292724" stroke="#1F0909" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M108 205 C152 207 174 234 176 273" fill="none" stroke="#1F0909" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" />
+    <g data-pivot="330 256" data-part="cloth">
+      <path d="M331 255 C361 248 388 268 391 296 C365 304 343 290 331 255 Z" fill="#9C7050" stroke="#1F0909" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" />
+    </g>
+    <path d="M187 259 Q263 267 328 259 L306 302 L226 312 Z" fill="#9C7050" stroke="#1F0909" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" />
+    <g data-pivot="271 281" data-part="head">
+      <path d="M182 165 C182 137 195 105 210 93 C222 82 244 117 253 142 C278 139 303 149 322 165 C343 146 368 133 379 137 C391 142 385 183 369 212 C380 237 374 264 356 280 C337 301 307 308 272 305 C230 303 190 289 170 267 C143 239 151 194 182 165 Z" fill="#292724" stroke="#1F0909" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" />
+      <path d="M189 216 C199 232 217 240 237 233 M278 245 C292 260 313 263 329 254" fill="none" stroke="#F3EEE3" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" />
+    </g>
+    <path d="M286 287 C304 279 332 282 346 291 C358 301 353 315 341 320 C326 326 304 323 286 321 C275 311 274 297 286 287 Z" fill="#292724" stroke="#1F0909" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M231 289 C244 283 268 285 281 292 C292 299 293 314 283 322 C271 329 246 327 233 324 Z" fill="#292724" stroke="#1F0909" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" />
+    <g data-pivot="108 291" data-part="tail">
+      <path d="M76 267 C100 290 145 278 177 273 C204 270 237 276 243 293 C251 312 232 324 216 327 C178 334 113 335 85 324 C52 313 35 292 32 265 L76 267 Z" fill="#292724" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round" />
+      <path d="M76 267 C100 290 145 278 177 273 C204 270 237 276 243 293 C251 312 232 324 216 327 C178 334 113 335 85 324 C52 313 35 292 32 265" fill="none" stroke="#1F0909" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" />
+    </g>
+  </g>
+  <g data-pivot="334 112" data-part="z1">
+    <path d="M328 109 L338 105 L331 119 L342 115" fill="none" stroke="#1F0909" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" />
+  </g>
+  <g data-pivot="355 101" data-part="z2">
+    <path d="M347 97 L359 94 L352 109 L364 105" fill="none" stroke="#1F0909" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" />
+  </g>
+  <g data-pivot="379 88" data-part="z3">
+    <path d="M369 81 L382 78 L373 98 L388 94" fill="none" stroke="#1F0909" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" />
+  </g>
+</svg>

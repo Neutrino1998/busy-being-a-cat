@@ -17,7 +17,7 @@ const page = read('index.html').toString()
   // 内联脚本不支持 defer，等页面元素就绪后再按原顺序执行。
   .replace('</body>', () => scripts.join('\n') + '\n</body>')
 
-const folder = new URL('../../../../tmp/mascot-review/share/', import.meta.url)
+const folder = new URL('../dist/', import.meta.url)
 mkdirSync(folder, { recursive: true })
 const file = new URL('index.html', folder)
 writeFileSync(file, page)

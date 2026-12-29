@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Busy Being a Cat · 小猫在忙</title>
+  <style>
+    * { box-sizing: border-box }
+    body {
+      margin: 0 auto; max-width: 1220px; padding: 0 clamp(20px, 5vw, 64px) 56px;
+      background: #fcfaf5; color: #302820;
+      font: 15px/1.65 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    a { color: inherit; text-decoration: none }
+    a:hover { color: #a44e24 }
+    a:focus-visible { outline: 3px solid #d38346; outline-offset: 4px; border-radius: 5px }
+    header, nav, strong, .links, .heading { display: flex; align-items: center }
+    header, .heading { justify-content: space-between }
+    header { padding: 22px 0 }
+    strong { gap: 10px; font-size: 18px }
+    nav, .links { gap: 24px; font-size: 14px; font-weight: 550 }
+    nav, p { color: #746452 }
+    section { padding: clamp(28px, 4vw, 50px) 0; border-top: 1px solid #e2d9ca }
+    .intro { display: grid; grid-template-columns: 2fr 3fr; align-items: center; gap: 4% }
+    h1, h2, p { margin: 0 }
+    h1 { font: bold clamp(48px, 6.2vw, 76px)/.98 Georgia, serif; letter-spacing: -.047em }
+    h1 em { font-weight: 500; color: #a4502b }
+    .intro p { margin: 24px 0; max-width: 22em; text-wrap: pretty }
+    img { display: block; width: 100%; border-radius: 18px }
+    .play { display: inline-flex; align-items: center; gap: 16px; background: #302820; color: #fffaf1; padding: 12px 21px; border-radius: 24px }
+    .play:hover { color: white; background: #954925 }
+    .heading { margin-bottom: 22px; gap: 10px; flex-wrap: wrap }
+    h2 { font-size: 21px }
+    .heading p, .art { font-size: 13px }
+    .art, .sheets { display: grid; gap: 16px; text-align: center; color: #645444 }
+    .art { grid-template-columns: repeat(10, minmax(0, 1fr)) }
+    .art img { aspect-ratio: 1; object-fit: contain; margin-bottom: 8px; transition: transform .2s }
+    .art a:hover img { transform: translateY(-4px) }
+    .sheets { grid-template-columns: repeat(2, minmax(0, 1fr)); font-size: 14px }
+    .sheets img { aspect-ratio: 3; border: 1px solid #e7ded0; margin-bottom: 10px }
+    .models { display: flex; flex-wrap: wrap; gap: 14px 32px; color: #915230 }
+    @media (max-width: 900px) { .art { grid-template-columns: repeat(5, minmax(0, 1fr)) } }
+    @media (max-width: 740px) {
+      .intro, .sheets { grid-template-columns: 1fr; gap: 22px }
+      .intro p { margin: 16px 0 }
+      .art { gap: 16px 6px }
+      h1 { font-size: clamp(40px, 12vw, 65px) }
+      nav { font-size: 12px; gap: 12px }
+      strong { font-size: 16px; gap: 5px }
+      header { padding: 14px 0 }
+      .heading { display: block }
+      .heading p { margin-top: 4px }
+    }
+    @media (prefers-reduced-motion: reduce) { .art a:hover img { transform: none } }
+  </style>
+</head>
+<body>
+  <header>
+    <strong>
+      <svg width="36" height="36" viewBox="0 0 40 40" aria-hidden="true">
+        <path d="M5 17Q4 8 7 4Q9 2 15 11Q20 9 25 11Q31 2 33 4Q36 8 35 17C44 33 29 36 20 36C9 36-4 32 5 17Z" fill="#292724" stroke="#1f0909" stroke-width="1.6"/>
+      <g fill="#f3eee3" stroke="none"><circle cx="12.6" cy="22" r="5.7"/><circle cx="27.4" cy="22" r="5.7"/></g>
+      <g fill="#1f1e1b" stroke="none"><circle cx="13" cy="22" r="3.9"/><circle cx="27" cy="22" r="3.9"/></g>
+      </svg>
+      小猫在忙
+    </strong>
+    <nav><a href="#artwork">角色原画</a><a href="#models">三维模型</a></nav>
+  </header>
+  <main>
+    <section class="intro">
+      <div>
+        <h1 lang="en">Busy Being<br><em>a Cat</em></h1>
+        <p>今天有几件要紧事。巡视院子，调查一片落叶，再找块有阳光的地方睡一觉。</p>
+        <div class="links">
+          <a class="play" href="mesh-lab/index.html">进入小院 <span aria-hidden="true">→</span></a>
+          <a href="motion-lab/index.html">早期动作原型 ↗</a>
+        </div>
+      </div>
+      <a href="mesh-lab/index.html"><img src="artwork/courtyard.png" width="1440" style="aspect-ratio: 12/7" alt="进入小院，陪黑猫玩球"></a>
+    </section>
+    <section id="artwork">
+      <div class="heading"><h2>角色原画</h2><p>点选姿势，下载分层 SVG</p></div>
+      <div class="art">
+        <a href="artwork/mascot-rig.svg" download><img src="artwork/mascot-rig.svg" alt="">端坐</a>
+        <a href="artwork/poses/01-sleeping.svg" download><img src="artwork/poses/01-sleeping.svg" alt="">蜷睡</a>
+        <a href="artwork/poses/02-grooming.svg" download><img src="artwork/poses/02-grooming.svg" alt="">洗脸</a>
+        <a href="artwork/poses/03-eating.svg" download><img src="artwork/poses/03-eating.svg" alt="">吃饭</a>
+        <a href="artwork/poses/04-stretching.svg" download><img src="artwork/poses/04-stretching.svg" alt="">伸懒腰</a>
+        <a href="artwork/poses/05-head-tilt.svg" download><img src="artwork/poses/05-head-tilt.svg" alt="">歪头</a>
+        <a href="artwork/poses/06-greeting.svg" download><img src="artwork/poses/06-greeting.svg" alt="">招手</a>
+        <a href="artwork/poses/07-peeking.svg" download><img src="artwork/poses/07-peeking.svg" alt="">探头</a>
+        <a href="artwork/poses/08-belly-up.svg" download><img src="artwork/poses/08-belly-up.svg" alt="">翻肚皮</a>
+        <a href="artwork/poses/09-playing.svg" download><img src="artwork/poses/09-playing.svg" alt="">拨球</a>
+      </div>
+    </section>
+    <section>
+      <div class="heading"><h2>造型设定</h2><p>点开四视图查看原图</p></div>
+      <div class="sheets">
+        <a href="motion-lab/references/seated.png"><img src="motion-lab/references/seated.png" alt="端坐四视图" loading="lazy">端坐</a>
+        <a href="motion-lab/references/standing.png"><img src="motion-lab/references/standing.png" alt="站立四视图" loading="lazy">站立</a>
+      </div>
+    </section>
+    <section id="models">
+      <div class="heading"><h2>三维模型</h2><p>下载可编辑的 Blender 工程</p></div>
+      <div class="models">
+        <a href="mesh-lab/mascot.blend" download>黑猫与骨架 ↓</a>
+        <a href="mesh-lab/yard.blend" download>秋日小院 ↓</a>
+        <a href="mesh-lab/veranda.blend" download>木廊绘景 ↓</a>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

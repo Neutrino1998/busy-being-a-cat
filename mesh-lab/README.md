@@ -4,11 +4,11 @@
 
 [打开网页](index.html) · [可编辑的 Blender 模型](mascot.blend) · [小院场景](yard.blend) · [木廊场景](veranda.blend) · [端坐设定](../motion-lab/references/seated.png) · [站立设定](../motion-lab/references/standing.png) · [距离场版](../motion-lab/index.html)
 
-用支持 WebGL2 的浏览器直接打开本地 HTML。运行时读取同目录的 `model.js` 和 `garden.js`，并与相邻的 `motion-lab/` 共用动作、控制面板、样式和设定图。保留这两个目录的相对位置即可离线使用。系统开启「减少动态效果」时默认暂停。
+用支持 WebGL2 的浏览器直接打开本地 HTML。运行时读取同目录的 `model.js` 和 `garden.js`，并与相邻的 `motion-lab/` 共用动作、控制面板、样式和设定图。原画和素材总览位于仓库根目录下。系统开启「减少动态效果」时默认暂停。
 
 ## 分享给别人试用
 
-在仓库根目录运行 `node docs/assets/mascot/mesh-lab/export.mjs`，得到 `tmp/mascot-review/share/index.html`。这个文件可以改名后单独发送。收件人保存到电脑后，用支持 WebGL2 的浏览器打开即可。也可以将同一个 `index.html` 放进静态服务器的独立目录，分享目录网址。
+在仓库根目录运行 `npm run build`，得到 `dist/index.html`。这个文件可以改名后单独发送。收件人保存到电脑后，用支持 WebGL2 的浏览器打开即可。也可以将同一个 `index.html` 放进静态服务器的独立目录，分享目录网址。
 
 分享版内嵌运行代码、角色与小院网格和两张设定图，保留动作、原理手册和设定对照。页面无需联网，手册里的外部参考链接需要联网访问。包中不含 Blender 工程和其他实验页。页面不会收集反馈，请试用者直接回传截图或录屏。
 
@@ -108,9 +108,9 @@
 
 ## 木廊绘景习作
 
-[木廊](veranda.blend)保留作[画风对照](TECHNIQUE.md#场景)。[建模脚本](make_scene.py) 在 Blender 中搭出木板、柱子、横梁和木台。以布局渲染图为底稿，参考登录页的「长廊听雨」和「林中小憩」，用 ImageGen 绘制森林、木纹和光斑。把画面从相机方向投回网格，再离线渲染成[固定机位的绘景](veranda.webp)。网页和单文件分享版均无需加载这张图。
+[木廊](veranda.blend)保留作[画风对照](TECHNIQUE.md#场景)。[建模脚本](make_scene.py) 在 Blender 中搭出木板、柱子、横梁和木台。以布局渲染图为底稿，参考早期插画「长廊听雨」和「林中小憩」，用 ImageGen 绘制森林、木纹和光斑。把画面从相机方向投回网格，再离线渲染成[固定机位的绘景](veranda.webp)。网页和单文件分享版均无需加载这张图。
 
-打开 `veranda.blend` 按 F12 可查看绘景。重新搭建时，用下方的 Blender Python 环境执行 `python make_scene.py` 得到 `layout.png`，用 `python make_scene.py -- /path/to/painting.webp` 载入绘景并覆盖木廊模型和渲染图。
+打开 `veranda.blend` 按 F12 可查看绘景。重新搭建时，用下方的 Blender Python 环境执行 `PYTHONPATH="$BLENDER_LIB" python3.11 make_scene.py` 得到 `layout.png`，用 `PYTHONPATH="$BLENDER_LIB" python3.11 make_scene.py -- /path/to/painting.webp` 载入绘景并覆盖木廊模型和渲染图。
 
 ## 一帧是怎样画出来的
 
@@ -135,27 +135,27 @@
 构建使用 Python 3.11、Blender 4.5.3 的 `bpy` 模块和 Node.js。模块可以安装到独立的临时目录。以下命令从仓库根目录执行，假设当前环境已有 Node.js。
 
 ```sh
-cd docs/assets/mascot/mesh-lab
+cd mesh-lab
 BLENDER_LIB="$(mktemp -d)"
-conda run --no-capture-output -n artifact-flow python -m pip install --target "$BLENDER_LIB" bpy==4.5.3
+python3.11 -m pip install --target "$BLENDER_LIB" bpy==4.5.3
 ```
 
 **重新生成小院**。修改建模脚本后执行下面的命令，覆盖 `yard.blend` 和 `garden.js`。请先另存需要保留的手工修改。改变长凳尺寸时需同步调整 [deck](ledge.js) 的落点比例。
 
 ```sh
-conda run --no-capture-output -n artifact-flow env PYTHONPATH="$BLENDER_LIB" python make_yard.py
+PYTHONPATH="$BLENDER_LIB" python3.11 make_yard.py
 ```
 
 **更新手工编辑后的网格**。保留骨骼名称和绑定姿势、部件对象名、顶点组和 `part` 属性。在编辑模式下修改几何体，保存到本目录的 `mascot.blend` 后执行下面的命令。它只更新 `model.js`。刷新网页即可复查。
 
 ```sh
-conda run --no-capture-output -n artifact-flow env PYTHONPATH="$BLENDER_LIB" python make_model.py --export
+PYTHONPATH="$BLENDER_LIB" python3.11 make_model.py --export
 ```
 
 **从脚本重新建模**。修改头部截面、四肢半径或绑定骨架时再用这个命令。它会覆盖 `mascot.blend` 和 `model.js`，请先另存需要保留的手工修改。
 
 ```sh
-conda run --no-capture-output -n artifact-flow env PYTHONPATH="$BLENDER_LIB" python make_model.py
+PYTHONPATH="$BLENDER_LIB" python3.11 make_model.py
 ```
 
 导出从 Blender 的骨架空间读取绑定矩阵，把坐标从 Z 向上转换为网页的 Y 向上。细分后共 15,530 个顶点、31,024 个三角形。每个顶点占 40 字节，依次为位置、法线、四个骨骼序号、四个归一化权重、部位编号和沿骨链的位置。索引用 16 位无符号整数。导出格式与 `makeRenderer` 的顶点属性布局配套。
