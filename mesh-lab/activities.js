@@ -427,6 +427,50 @@ function stretchPose(t, full, look = [0, 0]) {
   return p
 }
 
+// 小院在最后一次压腿时把控制交给追逐。独立预览再慢慢松开，循环回到戒备姿势。
+const stalkRelease = 1.24
+activities.stalk = (time, [look] = [0]) => {
+  const p = controls('stand', 0, 0, [0, 0], 0)
+  const t = time % 2.6
+  const low = hold(t, .03, .41, stalkRelease + .09, 2.12)
+  const load = hold(t, .29, .51, 1.09, stalkRelease)
+  const push = hold(t, 1.07, stalkRelease, 1.26, 1.47)
+  // 后掌不挪窝，两边跗关节轮流压低，最后半拍收紧。肩和头只跟一点点。
+  const u = t - .33
+  const phase = TAU * u * (2.47 + .87 * u)
+  const sway = load * sin(phase)
+  const hips = 7.6 * sway
+  p.hip = [hips, 39 + 2.5 * low - 2.1 * sway ** 2 - 6 * push, -21 - 2 * low - 3 * push]
+  p.chest = [.68 * sway, 36 - 12 * low - .55 * push, 19 - 2 * low - 2 * push]
+  p.spine = [2 + 3.8 * low]
+  p.head = [(13 - 8 * low) * look - .34 * sway, 60 - 30 * low - 1.3 * push, 44 + 8 * low - 1.7 * push]
+  p.angles = [.9 * look, .18 - .11 * low, -.022 * sway]
+  p.pupils = [1.65 * look, -.72 + .27 * low]
+  p.expression[1] = 1.38 * hold(t, .04, .29, 1.47, 2.14)
+  p.ears = [.28 * low + .24 * push, .32 * low + .33 * hold(t, .17, .23, .27, .36)]
+  p.travel = [1]
+  for (const side of [-1, 1]) {
+    const fore = side < 0 ? p.foreL : p.foreR
+    const hind = side < 0 ? p.hindL : p.hindR
+    const step = hold(t, .08 + .055 * side, .32 + .06 * side, 1.57 + .07 * side, 2 + .07 * side)
+    fore[0] = add(p.chest, [side * 12, .5, 3 + step])
+    fore[1] = [side * (11 + (9 - 2 * side) * step), 6.75 + 4 * sin(Math.PI * step), 23 + (21 - 4 * side) * step]
+    fore[2] = [side * 1.3, -.85, 6]
+    hind[0] = add(p.hip, [side * 12, -2.8 * side * sway, 4 * side * sway])
+    hind[2] = [sway * 4, 10 - 3 * side * sway, -5 - 3 * side * sway]
+  }
+  // 尾根跟着髋走，越到尾尖越迟，贴近地面向一侧扫开。
+  p.keepTailLength[0] = 1
+  const flick = low * sin(5.1 * t - 2.2)
+  p.tail = p.tail.map((_, i) => {
+    const f = i / 5
+    return [hips * (1 - f) - (39 + 3 * flick) * f ** 2 + 6 * load * sin(phase - 3 * f) * f,
+      p.hip[1] + 12 - (24 + 21 * low - 4 * push) * smooth(1.21 * f) + (5 + 4 * flick) * f ** 5,
+      -32 - 58 * f + (27 - 9 * flick) * f ** 3]
+  })
+  return p
+}
+
 const scratchDuration = 4.5
 activities.scratch = time => {
   const t = time % scratchDuration

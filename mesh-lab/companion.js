@@ -718,6 +718,25 @@ class Companion {
     p.head = mix(p.head, add(p.chest, neck), reach)
   }
 
+  // 只在起身换脚完成的那一帧抽一次。目标挪到近处、身后或台上就立即交回追逐。
+  stalk(dt) {
+    const waiting = gait === 'stalk'
+    const { heading, range, gap } = chaseTarget()
+    const look = wrap(heading - angle)
+    if (range < (waiting ? 83 : 101) || gap < 24 || Math.abs(look) > (waiting ? .86 : .61)) return false
+    if (this.chasingLight && this.clock - this.lastMove < .1) return false
+    if (!waiting && Math.random() >= .4) return false
+    if (waiting && animator.elapsed >= stalkRelease) {
+      // 两只后掌同时在支撑期，由这一蹬直接起跑。被打断时仍从静止开始转向。
+      animator.phase = .59
+      pace = runStep * runHz * .5
+      return false
+    }
+    gait = 'stalk'
+    animator.step(dt, gait, [look, 0], 0, +$('damping').value, null, this)
+    return true
+  }
+
   play(dt) {
     if (this.chasingBall) {
       this.hit = this.finishingBat
@@ -741,11 +760,13 @@ class Companion {
     if (this.jump) return this.jumpFrame(dt)
     const step = this.riseTurn?.step
     if (this.age < this.charge || this.rising || (step && step.phase < 1)) return this.riseToPlay(dt)
+    const starting = !!this.riseTurn
     this.riseTurn = null
     if (this.room && this.wantsHigh !== this.high) {
       this.hit = false
       return this.cross(dt)
     }
+    if (this.room && !this.high && (starting || gait === 'stalk') && this.stalk(dt)) return
     const escaping = this.chasingLight && this.clock - this.lastMove < .48
     this.effort = clamp(this.effort + dt * (escaping ? 1 : -.78), 0, 5)
     this.lash += (ease(this.effort, 1.3, 1.92) - this.lash) * (1 - Math.exp(-dt * 7))
@@ -937,7 +958,7 @@ class Companion {
       }
     }
     if (this.state === 'play' && !focus) {
-      p.expression = [0, dilation]
+      p.expression = [0, max(dilation, p.expression[1])]
       if (this.riseTurn && this.age < this.charge) {
         const crouch = ease(this.age / this.charge, .32, 1)
         p.squint = [0]
@@ -1007,6 +1028,7 @@ class Companion {
     if (this.state === 'belly' && gait === 'bellyStretch') return '躺着伸腰'
     if (this.state === 'play') {
       if (this.hit) return '拍到了！'
+      if (gait === 'stalk') return '潜伏中'
       if (this.chasingBall) return gait === 'tap' ? '准备拨球' : '追球中'
       if (this.target?.leaf) return '扑叶子'
       if (this.age < this.charge) return '发现光点'

@@ -218,6 +218,49 @@ test('短拱背接完整伸展，后掌留在原地，前趴时不再顶一次�
   assert.ok(right.foreL.at(-1)[1] < 7 && right.foreR.at(-1)[1] > 8)
 })
 
+test('潜伏时前掌探出后四爪定住，髋左右换力，低头扩瞳盯住目标', () => {
+  const cat = new Animator('stalk')
+  const feet = p => [p.foreL, p.foreR, p.hindL, p.hindR].map(leg => leg.at(-1))
+  const start = structuredClone(cat.pose)
+  const low = play(cat, 'stalk', .5)
+  assert.ok(low.expression[1] > start.expression[1] + 1)
+  assert.ok(low.head[1] < low.hip[1] - 7 && low.chest[1] < 26)
+  assert.ok(low.foreL.at(-1)[2] > start.foreL.at(-1)[2] + 15)
+  const pads = feet(low)
+  let side = 0, changes = 0
+  for (let frame = 0; frame < 72; frame++) {
+    const p = play(cat, 'stalk', 1 / 120)
+    assert.ok(Math.hypot(...p.head.map((v, i) => v - low.head[i])) < 1)
+    feet(p).forEach((pad, i) => {
+      assert.ok(pad[1] < 6.5 && pad.every((v, j) => Math.abs(v - pads[i][j]) < .1))
+    })
+    if (Math.abs(p.hip[0]) > 4 && Math.sign(p.hip[0]) !== side) {
+      side = Math.sign(p.hip[0])
+      changes++
+    }
+  }
+  assert.ok(changes >= 4)
+  play(cat, 'sit', 1.6)
+  assert.ok(cat.pose.seated[0] > .95)
+})
+
+test('潜伏只在起步时抽一次，目标绕到背后就放弃蓄力', t => {
+  scene.angle = 0
+  scene.gait = 'stand'
+  scene.animator = new Animator('stand')
+  let heading = .2
+  scene.chaseTarget = () => ({ heading, range: 150, gap: 85 })
+  const cat = new Companion(false)
+  const roll = t.mock.method(runInNewContext('Math', scene), 'random', () => .9)
+  const step = () => cat.stalk(1 / 120)
+  assert.equal(step(), false)
+  roll.mock.mockImplementationOnce(() => .1)
+  for (let i = 0; i < 80; i++) assert.equal(step(), true)
+  assert.equal(roll.mock.callCount(), 2)
+  heading = Math.PI
+  assert.equal(step(), false)
+})
+
 function wake(name, heading, facing = heading) {
   scene.angle = 0
   scene.gait = name
