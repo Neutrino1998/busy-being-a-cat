@@ -459,11 +459,11 @@ class Companion {
     const size = chaseSize()
     const [dx, dy] = difference(launch, jump.start)
     const stride = yaw([dx * width / size, 0, -dy * height / (size * sin(chaseView))], -facing)
-    const { p, approach, u, arc, land, remaining } = jump.motion(jump.elapsed, stride)
+    const { p, approach, u, arc, land, remaining, y: lift } = jump.motion(jump.elapsed, stride)
     const [x, y] = mix(mix(jump.start, launch, approach), end, u)
     // 沿实际扑跳方向留出落地缓冲，正面、侧面和斜向使用同一个爪垫落点。
     const groundY = y * height + remaining * cos(facing) * sin(chaseView) * size
-    position = [x * width - remaining * sin(facing) * size, groundY + arc * size * (this.high ? 17 : 32)]
+    position = [x * width - remaining * sin(facing) * size, groundY + lift * cos(chaseView) * size]
     angle = jump.angle + wrap(facing - jump.angle) * ease(jump.elapsed, 0, .4)
     const above = this.high ? 1 - u : u
     const level = above > 1 - edge ? 1 : 0
@@ -500,7 +500,7 @@ class Companion {
     animator.time = jump.clock
     animator.control = p
     animator.pose = solvePose(p)
-    if (land < .34) return
+    if (land < jumpRecovery) return
 
     this.high = !this.high
     this.releaseJump()

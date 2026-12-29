@@ -284,7 +284,7 @@ function makeYard(gl, program, buffer, catVertex) {
   }
   const still = depthTarget(2, 1536),
     moving = depthTarget(3, 1024)
-  let previousHour, previousTime
+  let previousHour, previousTime, wall, previousRise = 0
   function lighting(pass, light) {
     gl.uniform2fv(pass.slope, light.slope)
     gl.uniform3fv(pass.sky, light.sky)
@@ -296,7 +296,21 @@ function makeYard(gl, program, buffer, catVertex) {
   return {
     lighting,
     render(life, frame, cam, bowl, toy, base, laser, w, h, fbo, idx, triangles) {
-      const { light, eaten, breeze } = life
+      const { light, eaten, breeze, rise = 0 } = life
+      if (rise !== previousRise) {
+        if (!wall) {
+          const [, points, indices] = gardenMeshes[0]
+          wall = batch([true, points, indices, [], 0])
+          gl.bindVertexArray(null)
+          batches.push(wall)
+        }
+        const data = rise ? wallInstances(rise) : []
+        wall.n = data.length / 16
+        gl.bindBuffer(gl.ARRAY_BUFFER, wall.transforms)
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW)
+        previousRise = rise
+        previousHour = null
+      }
       for (const { species, mesh } of drifting) {
         const leaves = breeze.leaves.filter(leaf => leaf.t >= 0 && leaf.species === species)
         mesh.n = leaves.length

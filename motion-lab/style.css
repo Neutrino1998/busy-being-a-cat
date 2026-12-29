@@ -259,7 +259,6 @@ dialog.comparison { width: min(94vw, 94dvh, 960px); padding: clamp(16px,2.4vw,28
 #actions.expanded canvas { width: min(100%, 66px) }
 @media (min-width: 1250px) {
   #actions.expanded { grid-template-columns: repeat(13,minmax(0,1fr)); gap: 5px }
-  #actions.expanded button[data-action="life"] { grid-column: span 2 }
   #actions.expanded button { font-size: clamp(12px,.94vw,13px) }
 }
 @media (max-width: 1120px) {

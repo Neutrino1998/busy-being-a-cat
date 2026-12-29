@@ -7,10 +7,11 @@ const actions = [...document.querySelectorAll('[data-action]')]
 const layers = [...document.querySelectorAll('[data-layer]')]
 const guide = document.querySelector('dialog')
 const reduce = matchMedia('(prefers-reduced-motion: reduce)')
-const angles = { life: .15, sit: 0, stand: TAU / 9, wave: 0, stretch: 1.14, arch: 1.19, stalk: .46, highPaw: 1.08, lowPaw: 1.22, rearUp: 1.14, scratch: -.98, belly: 1.27, bellyStretch: 1.44, ball: 1.05, walk: 1, run: 1.14, sleep: .69, groom: .76, eat: .96, pet: .75, dream: .67, rollover: 1.03, rub: 1.28, chase: 0, ledge: 1.31 }
+const angles = { life: .15, sit: 0, stand: TAU / 9, wave: 0, stretch: 1.14, arch: 1.19, stalk: .46, highPaw: 1.08, lowPaw: 1.22, rearUp: 1.14, scratch: -.98, belly: 1.27, bellyStretch: 1.44, ball: 1.05, walk: 1, run: 1.14, sleep: .69, groom: .76, eat: .96, pet: .75, dream: .67, rollover: 1.03, rub: 1.28, chase: 0, ledge: 1.31, wall: 1.44 }
 const orbit = $('orbit')
 const pitches = { sleep: .48, arch: .09, stalk: .19, highPaw: .12, lowPaw: .15, rearUp: .13, scratch: .075, belly: .48, bellyStretch: .91, pet: .1, dream: .34, rollover: .34, rub: .52, eat: .28 }
-const yardAction = name => name === 'life' || name === 'ledge'
+const jumpAction = name => name === 'ledge' || name === 'wall'
+const yardAction = name => name === 'life' || jumpAction(name)
 const touchAction = name => !!orbit && !!touches[name]
 const touchTips = {
   pet: '爱心亮起时开始摸头。坐着时尾巴盘在爪前，站起来被摸时尾巴会竖直。',
@@ -43,9 +44,9 @@ let otherMaterial = { stroke: 0, blend: 1 }
 let ledge, sceneFrame, companion
 let landing = [0, 0]
 let mouse = [0, 0], position = [0, 0], spot = [0, 0], gait = 'sit'
-const framing = { life: 0, chase: 0, sit: 1, stand: 1, wave: 1, walk: .98, run: .82, stretch: .91, arch: .95, stalk: 1, highPaw: .95, lowPaw: .95, rearUp: .74, scratch: 1.04, belly: .96, bellyStretch: .95, sleep: 1.07, groom: 1, eat: .92, pet: 1, dream: 1.18, rollover: 1, rub: 1.07, ledge: 0 }
-const sampleTime = { life: 0, sit: 0, stand: 0, wave: 1.12, stretch: orbit ? 4.05 : 1.71, arch: 1.66, stalk: .78, highPaw: 1.22, lowPaw: 1.39, rearUp: 1.68, scratch: 1.5, belly: 2.6, bellyStretch: 2.16, ball: 4.82, walk: .22, run: .06, sleep: 4, groom: .88, eat: 1.06, pet: 1.08, dream: .78, rollover: 2.36, rub: 1.12, chase: 0, ledge: .88 }
-const chaseSize = () => yardAction(action) ? yardScale() : min(width / 360, height / 300)
+const framing = { life: 0, chase: 0, sit: 1, stand: 1, wave: 1, walk: .98, run: .82, stretch: .91, arch: .95, stalk: 1, highPaw: .95, lowPaw: .95, rearUp: .74, scratch: 1.04, belly: .96, bellyStretch: .95, sleep: 1.07, groom: 1, eat: .92, pet: 1, dream: 1.18, rollover: 1, rub: 1.07, ledge: 0, wall: 0 }
+const sampleTime = { life: 0, sit: 0, stand: 0, wave: 1.12, stretch: orbit ? 4.05 : 1.71, arch: 1.66, stalk: .78, highPaw: 1.22, lowPaw: 1.39, rearUp: 1.68, scratch: 1.5, belly: 2.6, bellyStretch: 2.16, ball: 4.82, walk: .22, run: .06, sleep: 4, groom: .88, eat: 1.06, pet: 1.08, dream: .78, rollover: 2.36, rub: 1.12, chase: 0, ledge: .88, wall: 1.33 }
+const chaseSize = () => action === 'wall' ? wallScale() : yardAction(action) ? yardScale() : min(width / 360, height / 300)
 const floorY = () => height * (yardAction(action) ? deck.floor : .38)
 const spotRange = () => height * .18
 const wrap = a => Math.atan2(sin(a), cos(a))
@@ -187,8 +188,8 @@ function moveView(dt) {
 }
 
 function airborne() {
-  const jump = action === 'ledge' ? ledge : companion?.jump
-  return jump && jump.elapsed >= .72 && jump.elapsed < .72 + jump.flight + .1
+  const jump = jumpAction(action) ? ledge : companion?.jump
+  return jump?.airborne
 }
 
 // 仿真时钟与显示帧率分开。单步和正常播放使用完全相同的更新路径。
@@ -197,7 +198,7 @@ function advance(dt) {
   for (let i = 0; i < steps; i++) {
     const h = dt / steps
     if (landingAction && !airborne()) setAction(landingAction)
-    if (action === 'ledge') { poseOnLedge(h); continue }
+    if (jumpAction(action)) { poseOnLedge(h); continue }
     if (companion) { companion.step(h); continue }
     const chasing = action === 'chase'
     const focus = chasing ? chase(h) : null
@@ -244,17 +245,26 @@ function draw() {
   const base = min(width / span, (height - 110) / 126)
     / (1 + Math.abs(elevation - .038) * .38)
   const tiny = chaseSize()
-  const climbing = action === 'ledge'
+  const climbing = jumpAction(action)
   const scale = tiny + (base - tiny) * zoom
   const yard = climbing ? ledge : action === 'life' ? companion : null
-  const rise = yard ? deck.top - deck.depth : 0
+  const wall = action === 'wall'
+  const rise = wall ? wallRise() : yard ? deck.top - deck.depth : 0
+  const floor = wall ? wallFloor : climbing ? deck.floor + deck.depth : 0
+  if (climbing && layer !== 3) {
+    const platform = $('platform').style
+    platform.left = deck.left * 100 + '%'
+    platform.right = wall ? '0' : (1 - yardBounds.bench[2] / 12) * 100 + '%'
+    platform.bottom = (floor - (wall ? wallDepth : deck.depth) + (wall ? 0 : rise)) * 100 + '%'
+    platform.height = (wall ? rise + 2 * wallDepth : 2 * deck.depth) * 100 + '%'
+  }
   // 吃饭时绕猫和碗之间的点取景。俯视也给碗沿留出空间。
   const dish = animator.pose.dish[0]
   const dx = 18 * sin(angle) * dish * scale
   const dy = 18 * cos(angle) * sin(elevation) * dish * scale
-  const altitude = climbing ? rise * sceneFrame.level + sceneFrame.y * scale / height : 0
+  const altitude = climbing ? rise * sceneFrame.level + sceneFrame.y * cos(chaseView) * scale / height : 0
   const x = climbing ? width * deck.left + sceneFrame.x * scale : width / 2 + position[0] - dx
-  const y = climbing ? floorY() + height * (deck.depth + altitude)
+  const y = climbing ? height * (floor + altitude)
     : chasing ? floorY() + position[1]
     : height * .5 + dy - scale * (centerY - 17 * animator.pose.rest[0] - (54 - 44 * cos(elevation)) * dish - 33 * animator.pose.recline[0])
   const blend = layer === 1 ? 0 : +$('blend').value
@@ -268,7 +278,7 @@ function draw() {
   if (companion) companion.display(rig, x, y, scale)
   const flight = companion?.flight
   const high = climbing ? sceneFrame.x >= 0 : flight ? flight.level : companion?.high
-  const shadowY = climbing ? floorY() + height * (deck.depth + (high ? rise : 0))
+  const shadowY = climbing ? height * (floor + (high ? rise : 0))
     : flight ? floorY() + flight.shadowY : y
   const opacity = climbing ? (1 - sceneFrame.air * .85) * ease(Math.abs(sceneFrame.x), 0, 22) : flight?.opacity ?? 1
   const diameter = (climbing ? 82 - sceneFrame.air * 35 : chasing ? 85 + 36 * Math.abs(sin(angle)) : 98 + 34 * (1 - rig.seated) + 22 * dish) * scale
@@ -293,8 +303,9 @@ function draw() {
   }
   // 起跳到落地的高度连续变化，影子由同一帧的网格投到石板或长凳。
   const scene = yard && (!climbing || layer === 3) ? {
+    rise: wall ? rise : 0,
     altitude: climbing ? altitude : (high ? rise : 0) + (y - shadowY) / height,
-    bowl: scaleBy(bowlCenter(), ratio), eaten: yard.eaten ?? 0, light: dayPanel.light,
+    bowl: scaleBy(wall ? [width*.095, height*.169] : bowlCenter(), ratio), eaten: yard.eaten ?? 0, light: dayPanel.light,
     breeze: yard.breeze, ball: yard.ball,
     laser: companion?.chasingLight
       ? [0.5 + spot[0] / width, deck.floor + spot[1] / height, companion.target.high ? rise : 0]
@@ -347,13 +358,9 @@ function sync() {
   syncActions()
   for (const button of layers) button.setAttribute('aria-pressed', +button.dataset.layer === layer)
   const chasing = action === 'chase'
-  const climbing = action === 'ledge'
+  const climbing = jumpAction(action)
   const living = action === 'life'
   const interactive = living || chasing || climbing
-  if (climbing) Object.assign($('platform').style, {
-    left: deck.left * 100 + '%', right: (1 - yardBounds.bench[2] / 12) * 100 + '%',
-    bottom: (deck.floor + deck.top - deck.depth) * 100 + '%', height: 2 * deck.depth * 100 + '%'
-  })
   const yard = yardAction(action) && layer === 3
   dayPanel?.show(yard)
   stage.classList.toggle('yard', yard)
@@ -369,10 +376,11 @@ function sync() {
     orbit.setAttribute('aria-pressed', orbiting)
   }
   stage.setAttribute('aria-label', living ? '陪伴，摸头或按 M 安抚，持续摸头让它在地上翻身，仰卧时可以揉肚皮，点添粮、木碗或按 F 喂饭，拨动条纹球或拖动光点逗猫，上方向键去高台，下方向键回地面，空格暂停或播放'
+    : action === 'wall' ? '蹬墙跳，按右方向键攀上木墙，左方向键跳下，空格暂停或播放'
     : climbing ? '跳高台，按右方向键跳上木台，左方向键回到地面，空格暂停或播放'
     : chasing ? '追光，移动指针或按左右方向键放置光点，空格暂停或播放'
       : '黑猫预览，左右拖动或按方向键旋转，空格暂停或播放' + (orbit ? '，上下拖动调整俯仰' : ''))
-  $('hint').textContent = living ? '摸摸头 · 点木碗 · 拨球 · 拖光点' : climbing ? '点木台跳上 · 点地面跳下' : chasing ? '移动光点，让黑猫追逐' : orbit ? '左右旋转 · 上下俯仰' : '左右拖动旋转'
+  $('hint').textContent = living ? '摸摸头 · 点木碗 · 拨球 · 拖光点' : action === 'wall' ? '点木墙攀上 · 点地面跳下' : climbing ? '点木台跳上 · 点地面跳下' : chasing ? '移动光点，让黑猫追逐' : orbit ? '左右旋转 · 上下俯仰' : '左右拖动旋转'
   $('status').textContent = playing ? '实时预览' : '已暂停'
   $('playback').setAttribute('aria-label', playing ? '暂停' : '播放')
   $('playback').title = playing ? '暂停（空格）' : '播放（空格）'
@@ -404,6 +412,7 @@ function sync() {
     : action === 'eat' && layer === 3 ? '拖到斜上方看碗里的猫粮。它分四轮吃完，抬头张望时，碗里的余粮会保持不变。'
     : living && layer !== 3 ? tips[layer] : living
     ? '在地上时，按住猫头一会儿，等它翻身再揉揉肚皮。也可以拨动条纹球，或点「吹阵风」看它扑叶子。'
+    : action === 'wall' ? '点右边木墙让它攀上去，点左边地面让它跳下。用 0.25× 看前爪搭沿、后脚蹬墙和落地时的屈肘缓冲。'
     : climbing
     ? '点右边的木台让猫跳上去，点左边回地面。点选后猫会留在你选的位置，重选「跳高台」可恢复自动往返。'
     : chasing && orbit
@@ -484,10 +493,11 @@ function setAction(next) {
     if (!playing) animator = new Animator('sit')
     animator.mood = 'calm'
     angle = angles.life
-  } else if (next === 'ledge') {
-    ledge = new Ledge()
+  } else if (jumpAction(next)) {
+    ledge = new Ledge(next === 'wall')
     ledge.breeze = new YardBreeze()
     ledge.ball = new YardBall()
+    if (ledge.wall) ledge.ball.x = 5.44
     ledge.preparing = playing
     if (!playing) animator = new Animator('stand', 0, animator.mood)
     poseOnLedge(0)
@@ -502,7 +512,7 @@ function setAction(next) {
   pace = 0
   if (next === 'chase') setSpot(.74, -.26)
   mouse = [0, 0]
-  goalAngle = next === 'ledge' || (!preset && !scene) ? angle : azimuth
+  goalAngle = jumpAction(next) || (!preset && !scene) ? angle : azimuth
   if (!smoothView) angle = goalAngle
   sync()
 }
@@ -531,11 +541,12 @@ function thumbnails() {
   canvas.height = 140
   for (const button of actions) {
     const name = button.dataset.action
-    const target = name === 'ledge' ? new Ledge().frame(sampleTime.ledge).p
+    const target = jumpAction(name) ? new Ledge(name === 'wall').frame(sampleTime[name]).p
       : name === 'life' ? controls('sit', 0, 0, [0, 0], 0)
       : controls(name === 'chase' ? 'walk' : name === 'ball' ? 'stretch' : name, sampleTime[name], name === 'run' ? .91 : .23, [0, 0], 0)
     const rig = buildRig(solvePose(target), name === 'chase' ? 1.38 : angles[name], .22, 1, 1, pitches[name] ?? .038)
-    const [left, bottom, right, top] = rig.bounds
+    const [left, low, right, top] = rig.bounds
+    const bottom = name === 'wall' ? min(...rig.bones.flat().map(v => v[1])) - 8 : low
     const size = min(name === 'chase' ? .86 : 1.12, 202 / (right - left), 124 / (top - bottom))
     const x = (name === 'chase' || name === 'ball' ? 88 : 108) - (left + right) * size * .5
     render(rig, 3, [x, 9 - bottom * size, size], 1, 2.2)
@@ -544,6 +555,14 @@ function thumbnails() {
     image.height = canvas.height
     const pen = image.getContext('2d')
     pen.drawImage(canvas, 0, 0)
+    if (name === 'wall') {
+      pen.fillStyle = '#568677'
+      const rim = x + size * (target.foreL[1][2] + 2)
+      const lip = image.height - 9 - size * (target.foreL[1][1] - bottom - 7)
+      pen.fillRect(rim, lip, 46, image.height - lip - 5)
+      pen.fillStyle = '#bf8959'
+      pen.fillRect(rim, lip, 49, 8)
+    }
     if (name === 'ledge') {
       pen.fillStyle = '#bf8959'
       pen.fillRect(142, 110, 65, 28)
@@ -593,7 +612,7 @@ function resize() {
 }
 
 function point(event) {
-  if (action === 'ledge') return
+  if (jumpAction(action)) return
   if (action === 'life') return companion.point(event)
   const box = stage.getBoundingClientRect()
   const x = (event.clientX - box.left - stage.clientLeft) / width * 2 - 1
@@ -724,11 +743,11 @@ stage.onpointerdown = event => {
     if (!playing) { playing = true; sync() }
     return
   }
-  if (action === 'ledge') {
+  if (jumpAction(action)) {
     const box = stage.getBoundingClientRect()
     const u = (event.clientX - box.left - stage.clientLeft) / width
     const v = 1 - (event.clientY - box.top - stage.clientTop) / height
-    ledge.choose(onBench(u, v))
+    ledge.choose(ledge.wall ? u >= deck.left && v >= wallFloor - wallDepth : onBench(u, v))
     playing = true
     sync()
     return
@@ -775,7 +794,7 @@ document.onkeydown = event => {
       companion.light(event.key === 'ArrowRight' ? .89 : .11, .29)
       playing = true
       sync()
-    } else if (action === 'ledge') {
+    } else if (jumpAction(action)) {
       ledge.choose(event.key === 'ArrowRight')
       playing = true
       sync()
