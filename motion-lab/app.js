@@ -1,9 +1,11 @@
 const $ = id => document.getElementById(id)
 const stage = $('stage'), canvas = $('model'), wire = $('skeleton')
+const sceneBox = stage.querySelector('.scene')
 const lines = wire.getContext('2d')
 const ground = document.querySelector('.ground')
 const settings = [...document.querySelectorAll('.settings input[type=range]')]
 const actions = [...document.querySelectorAll('[data-action]')]
+const fullAction = $('fullAction')
 const layers = [...document.querySelectorAll('[data-layer]')]
 const guide = document.querySelector('dialog')
 const reduce = matchMedia('(prefers-reduced-motion: reduce)')
@@ -34,6 +36,7 @@ const tips = orbit ? [
 
 let render, animator, action, layer, playing, overlay, angle, goalAngle, zoom
 let width, height, ratio, lastTime, request, drag
+let gate, sideMargin = 0, lowerMargin = 0
 let paw = -1, pace = 0
 let orbiting = false, elevation = .038
 let viewMove, span = 141, centerY = 54, landingAction
@@ -311,9 +314,12 @@ function draw() {
       ? [0.5 + spot[0] / width, deck.floor + spot[1] / height, companion.target.high ? rise : 0]
       : null
   } : null
-  render(rig, layer, [x * ratio, y * ratio, scale * ratio], blend, +$('stroke').value, scene)
+  render(rig, layer, [x * ratio, y * ratio, scale * ratio], blend, +$('stroke').value, scene, gate)
   canvas.style.opacity = layer === 0 ? '.12' : '1'
-  lines.clearRect(0, 0, width, height)
+  lines.save()
+  lines.resetTransform()
+  lines.clearRect(0, 0, wire.width, wire.height)
+  lines.restore()
   if (overlay || layer === 0) drawBones(rig, x, y, scale)
   const degrees = Math.round(angle * 360 / TAU) + '°'
   if ($('angle').lastElementChild.textContent !== degrees) $('angle').lastElementChild.textContent = degrees
@@ -351,6 +357,7 @@ function updateSettings() {
 
 function syncActions() {
   const selected = companion?.chasingBall ? 'ball' : action
+  if (fullAction) fullAction.value = selected
   for (const button of actions) button.setAttribute('aria-pressed', button.dataset.action === selected)
 }
 
@@ -458,6 +465,7 @@ function setAction(next) {
   const living = next === 'life'
   chaseView = yardAction(next) ? yardPitch : .36
   if (yardAction(next) !== yardAction(action)) {
+    frameStage(yardAction(next))
     for (const key of ['stroke', 'blend']) {
       const previous = $(key).value
       $(key).value = otherMaterial[key]
@@ -589,24 +597,38 @@ function thumbnails() {
   }
 }
 
-function resize() {
-  if (!stage.clientWidth || !stage.clientHeight) return
-  if (action === 'life') {
-    const aspect = [stage.clientWidth / width, stage.clientHeight / height]
-    position = position.map((v, i) => v * aspect[i])
-  }
-  width = stage.clientWidth
-  height = stage.clientHeight
-  ratio = min(window.devicePixelRatio, 2, 1400 / max(width, height))
+function frameStage(yard) {
+  // 相机和输入共用中间的逻辑画幅。两层画布覆盖整个视口，控件留在视口边缘。
+  const w = stage.clientWidth, h = stage.clientHeight
+  const { side, top, bottom } = yard ? yardFraming(w, h) : { side: 0, top: 0, bottom: 0 }
+  width = w - 2 * side
+  height = h - top - bottom
+  sideMargin = side / width
+  lowerMargin = bottom / height
+  gate = [width / w, height / h, side / w, bottom / h]
+  sceneBox.style.inset = top + 'px ' + side + 'px ' + bottom + 'px'
   for (const c of [canvas, wire]) {
-    c.width = Math.round(width * ratio)
-    c.height = Math.round(height * ratio)
+    c.style.inset = -top + 'px auto auto ' + -side + 'px'
+    c.style.width = w + 'px'
+    c.style.height = h + 'px'
   }
-  lines.setTransform(ratio, 0, 0, ratio, 0, 0)
-  if (action === 'life') companion.resize()
-  if (action === 'chase') {
-    position = [0, 0]
-    setSpot(.74, -.26)
+  lines.setTransform(ratio, 0, 0, ratio, side * ratio, top * ratio)
+}
+
+function resize() {
+  const w = stage.clientWidth, h = stage.clientHeight
+  if (!w || !h) return
+  const oldWidth = width, oldHeight = height
+  ratio = min(window.devicePixelRatio, 2, 1920 / max(w, h))
+  for (const c of [canvas, wire]) {
+    c.width = Math.round(w * ratio)
+    c.height = Math.round(h * ratio)
+  }
+  frameStage(yardAction(action))
+  if (action === 'life' || action === 'chase') {
+    position = [position[0] * width / oldWidth, position[1] * height / oldHeight]
+    if (action === 'life') companion.resize()
+    else setSpot(spot[0] / (oldWidth * .34), spot[1] / (oldHeight * .18))
   }
   if (animator) draw()
 }
@@ -687,6 +709,37 @@ guide.onclick = e => {
 document.addEventListener('visibilitychange', schedule)
 reduce.onchange = () => { if (reduce.matches) { playing = orbiting = false; sync() } }
 actions.forEach(button => button.onclick = () => setAction(button.dataset.action))
+if (fullAction) {
+  for (const button of actions) fullAction.add(new Option(button.textContent.trim(), button.dataset.action))
+  fullAction.onchange = () => {
+    setAction(fullAction.value)
+    stage.focus({ preventScroll: true })
+  }
+
+  const toggle = $('fullscreen')
+  function immersive(active) {
+    stage.classList.toggle('immersive', active)
+    toggle.title = active ? '退出全屏' : '进入全屏'
+    toggle.setAttribute('aria-label', toggle.title)
+    toggle.querySelector('span').textContent = active ? toggle.title : '全屏'
+    for (const el of document.querySelectorAll('header, aside, #actions, #dayPanel')) el.inert = active
+    const focus = active ? stage : toggle
+    focus.focus({ preventScroll: true })
+  }
+  document.addEventListener('fullscreenchange', () => immersive(document.fullscreenElement === stage))
+  toggle.onclick = async () => {
+    if (document.fullscreenElement === stage) return document.exitFullscreen()
+    if (stage.classList.contains('immersive')) return immersive(false)
+    // 部分移动浏览器或嵌入页面只允许视频全屏，此时让预览铺满当前页面。
+    if (document.fullscreenEnabled) {
+      try { return await stage.requestFullscreen() } catch { /* 使用页内全屏 */ }
+    }
+    immersive(true)
+  }
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && stage.classList.contains('immersive') && !document.fullscreenElement) immersive(false)
+  })
+}
 moodButtons.forEach(button => button.onclick = () => {
   animator.setMood(button.dataset.mood, !playing)
   sync()
@@ -744,10 +797,10 @@ stage.onpointerdown = event => {
     return
   }
   if (jumpAction(action)) {
-    const box = stage.getBoundingClientRect()
-    const u = (event.clientX - box.left - stage.clientLeft) / width
-    const v = 1 - (event.clientY - box.top - stage.clientTop) / height
-    ledge.choose(ledge.wall ? u >= deck.left && v >= wallFloor - wallDepth : onBench(u, v))
+    const box = sceneBox.getBoundingClientRect()
+    const u = (event.clientX - box.left) / width
+    const v = (box.bottom - event.clientY) / height
+    ledge.choose(ledge.wall ? u >= deck.left && u <= wallRight && v >= wallFloor - wallDepth : onBench(u, v))
     playing = true
     sync()
     return

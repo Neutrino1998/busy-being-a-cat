@@ -1,8 +1,8 @@
 // 木墙左上角在 (0, 152)，以猫的骨架单位计。支点在墙面坐标里保持不动，
 // 身体可以继续上升。投影、阴影和点击范围都从同一高度计算。
 const wallHeight = 152
-const wallFloor = .24, wallDepth = .082
-const wallScale = () => min(width / 358, height / 355, (height * (1 - wallFloor) - 56) / 245)
+const wallFloor = .24, wallDepth = .082, wallRight = 12.4 / 12
+const wallScale = () => height / 355
 const wallRise = () => wallHeight * cos(yardPitch) * wallScale() / height
 
 // 每行是时刻及该时刻的控制量。在换向和抓住墙沿时把切线收为零，
@@ -114,7 +114,7 @@ function wallTail(p,t) {
 // 在木台前搭一段有踏板和压顶的木墙。复用小院导出的单位方块和日照通道。
 function wallInstances(rise) {
   const instances = []
-  const left = deck.left * 12, span = 12.4-left
+  const left = deck.left * 12, span = wallRight * 12-left
   const z = rise * 10 / cos(yardPitch)
   const front = (wallFloor-wallDepth)*10/sin(yardPitch)
   const depth = wallDepth*20/sin(yardPitch)

@@ -4,10 +4,33 @@ import { test } from 'node:test'
 import { runInNewContext } from 'node:vm'
 
 const files = ['../motion-lab/math.js', 'skeleton.js', '../motion-lab/motion.js', 'activities.js',
-  'transitions.js', 'ledge.js', 'wall.js']
-const { Ledge, solvePose, skeleton, distance, wallHeight } = runInNewContext(
+  'transitions.js', 'ledge.js', 'wall.js', 'companion.js']
+const yard = { structuredClone, width: 1200, height: 1000, chaseView: .53, paw: 1,
+  chaseSize: () => 1000 / 328, spot: [900, 105], landing: [290, 215] }
+const { Ledge, solvePose, skeleton, distance, wallHeight, yardFraming, Companion } = runInNewContext(
   files.map(path => readFileSync(new URL(path, import.meta.url), 'utf8')).join('\n')
-    + '\n;({ Ledge, solvePose, skeleton, distance, wallHeight })', { structuredClone })
+    + '\n;({ Ledge, solvePose, skeleton, distance, wallHeight, yardFraming, Companion })', yard)
+
+test('横竖屏切换时保留整个小院，横纵每单位占用相同的像素', () => {
+  for (const [w, h] of [[1200,1000], [1920,1080], [2560,1080], [390,844], [844,390]]) {
+    const { side, top, bottom } = yardFraming(w, h)
+    assert.ok(side >= 0 && top >= 0 && bottom >= 0)
+    assert.ok(Math.min(side, bottom) < 1e-6)
+    assert.ok(Math.abs((w - 2 * side) / 12 - (h - top - bottom) / 10) < 1e-6)
+  }
+})
+
+test('宽屏右侧的光点能从木台右沿直扑，也能从同侧跳回', () => {
+  const cat = new Companion(false)
+  cat.state = 'play'
+  for (const high of [true, false]) {
+    cat.high = high
+    const { launch, end, edge } = cat.route(high ? yard.landing : yard.spot)
+    const [upper, lower] = high ? [launch, end] : [end, launch]
+    assert.ok(upper[0] < .47 && lower[0] > .47)
+    assert.ok(edge > 0 && edge < 1 && [...launch, ...end].every(Number.isFinite))
+  }
+})
 
 test('第一下压低后仍踩住地面，回弹后再蹲深发力', () => {
   for (const wall of [false, true]) for (const high of [false, true]) {

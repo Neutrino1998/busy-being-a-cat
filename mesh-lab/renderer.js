@@ -83,7 +83,7 @@ void main(){
     vec3 p=vec3(prop.x,tilt*prop.yz);
     p.z+=clamp((camera.y-anchor.y)/camera.z/view[1].z,-125.,125.);
     vec2 uv=(p.xy*camera.z+anchor)/size;
-    gl_Position=vec4(uv*2.-1.,-p.z/200.,1.);
+    gl_Position=vec4(toClip(uv),-p.z/200.,1.);
     gardenPosition=inYard(uv,prop.y*camera.z*10./size.y);
     if(projectSun)gl_Position=vec4(atSun(gardenPosition)*2.-1.,1.);
     N=vec3(normal.x,tilt*normal.yz);
@@ -132,7 +132,7 @@ void main(){
   float pressure=contact*(1.-smoothstep(.5,softness,world.y));
   world.y=mix(world.y,.22,pressure);
   vec3 p=view*world;
-  gl_Position=vec4((p.xy*camera.z+camera.xy)*2./size-1.,-p.z/200.,1.);
+  gl_Position=vec4(toClip((p.xy*camera.z+camera.xy)/size),-p.z/200.,1.);
   gardenPosition=inYard((p.xy*camera.z+camera.xy)/size,baseHeight+world.y*camera.z*10./size.y);
   if(projectSun)gl_Position=vec4(atSun(gardenPosition)*2.-1.,1.);
   N=view*transpose(inverse(mat3(m)))*n;
@@ -241,7 +241,7 @@ vec3 celLight(vec3 albedo, int id){
   if(id>=14)c=albedo*exposure;
   if(id==17)c*=.84+.16*smoothstep(-.16,-.08,local.y);
   c=mix(albedo,c,shading);
-  if(laser.x>0.)c+=laserBounce(beamDelta(p),light)*(id<15 ? .69 : .88);
+  if(laser.z>=0.)c+=laserBounce(beamDelta(p),light)*(id<15 ? .69 : .88);
   return c;
 }
 void main(){
@@ -465,7 +465,7 @@ function makeRenderer(canvas) {
   gl.disable(gl.DITHER)
   gl.useProgram(post.id)
   gl.uniform1i(post.depth, 1)
-  return (frame, layer, camera, shading, stroke, scene) => {
+  return (frame, layer, camera, shading, stroke, scene, gate = [1, 1, 0, 0]) => {
     const { width, height } = canvas
     const samples = width * height < 850000 ? 2 : 1
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
@@ -476,10 +476,10 @@ function makeRenderer(canvas) {
     const painted = !!scene && layer === 3
     const cam = scaleBy(camera, samples)
     const bowl = scene ? scaleBy(scene.bowl, samples) : [0, 0]
-    const toy = scene ? scene.ball.screen(w, h) : frame.toy
+    const toy = scene ? scene.ball.screen(w * gate[0], h * gate[1]) : frame.toy
     const base = painted ? scene.altitude * 10 / Math.cos(yardPitch) : 0
-    const laser = scene?.laser ?? [-1, -1, 0]
-    if (painted) yard.render(scene, frame, cam, bowl, toy, base, laser, w, h, fbo, idx, triangles)
+    const laser = scene?.laser ?? [0, 0, -1]
+    if (painted) yard.render(scene, frame, cam, bowl, toy, base, laser, w, h, fbo, idx, triangles, gate)
     gl.useProgram(mesh.id)
     if (painted) yard.lighting(mesh, scene.light)
     gl.uniformMatrix4fv(mesh.skin, false, frame.skin)
@@ -488,7 +488,8 @@ function makeRenderer(canvas) {
     gl.uniform3fv(mesh.center, center)
     gl.uniform3fv(mesh.eyes, frame.pupils)
     gl.uniform2fv(mesh.expressionParams, frame.expression)
-    gl.uniform2f(mesh.size, w, h)
+    gl.uniform4fv(mesh.gate, gate)
+    gl.uniform2f(mesh.size, w * gate[0], h * gate[1])
     gl.uniform2fv(mesh.props, frame.props)
     gl.uniform1f(mesh.flutter, frame.flutter)
     gl.uniform3fv(mesh.clothContacts, frame.clothContacts)

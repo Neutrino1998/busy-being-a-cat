@@ -10,17 +10,23 @@ class YardBall {
 
   // 只在控件或画布布局变化时测量。播放条和风按钮之间的空地也能滚球。
   fitControls() {
-    const box = stage.getBoundingClientRect()
-    const x = box.left + stage.clientLeft, bottom = box.top + stage.clientTop + height
+    const { left: x, bottom } = sceneBox.getBoundingClientRect()
     const bar = stage.querySelector('.transport').getBoundingClientRect()
-    const gust = $('gust').getBoundingClientRect()
+    const tools = $('gust').parentElement.getBoundingClientRect()
     const depth = 10 / (height * sin(yardPitch))
     // 球心投影已高于地面。箱体碰撞还会留出球半径，避免重复扣掉食盆前的通道。
     const below = (1 - cos(yardPitch)) * this.r * width / 12
     const edge = rect => (bottom - rect.top + below + 1) * depth - this.r
-    this.controls = [[0, 0, (bar.right - x) * 12 / width, edge(bar)]]
-    if (gust.width) this.controls.push([(gust.left - x) * 12 / width, 0, 12, edge(gust)])
+    this.left = -12 * sideMargin
+    this.right = 12 - this.left
+    this.front = -10 * lowerMargin / sin(yardPitch)
+    this.controls = [[this.left, this.front, (bar.right - x) * 12 / width, edge(bar)]]
+    if (tools.width) this.controls.push([(tools.left - x) * 12 / width, this.front, this.right, edge(tools)])
     // 窗口缩小时，原先的空地可能已经变成按钮内部。
+    this.x = clamp(this.x, this.left + this.r + .045, this.right - this.r - .045)
+    this.y = max(this.y, this.front + .58 + this.r)
+    const [left, front, right] = yardBounds.bench
+    if (this.x >= left - .1 && this.x <= right && this.y >= front) this.y = front - this.r
     for (const [left, , right, top] of this.controls) {
       if (this.x >= left && this.x <= right) this.y = max(this.y, top + this.r)
     }
@@ -70,9 +76,10 @@ class YardBall {
     // 墙角和相邻物体需要重复消除穿透。
     for (let i = 0; i < 6; i++) {
       const x = this.x, y = this.y
-      this.contact(1, 0, this.r + .045 - this.x)
-      this.contact(-1, 0, this.x + this.r - 11.955)
-      this.contact(0, 1, this.r + .58 - this.y)
+      this.contact(1, 0, this.left + this.r + .045 - this.x)
+      this.contact(-1, 0, this.x + this.r + .045 - this.right)
+      this.contact(0, 1, this.front + this.r + .58 - this.y)
+      this.contact(0, -1, this.y + this.r - 11.4)
       for (const control of this.controls) this.box(control)
       this.contact(sin(angle), -cos(angle), this.r - this.x * sin(angle) + (this.y - origin) * cos(angle))
       this.box(step, angle, origin)

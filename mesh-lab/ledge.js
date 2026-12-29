@@ -2,6 +2,13 @@
 const deck = { floor: .325, left: .57, right: .97, top: .215, depth: .07 }
 const onBench = (u, v) => u >= deck.left && u <= yardBounds.bench[2] / 12
   && Math.abs(v - deck.floor - deck.top) <= deck.depth + .01
+
+// Blender 中的 12×10 是取景基准。外侧仍有院子，视口变宽或变高时展示更多。
+function yardFraming(w, h) {
+  const unit = min(w / 12, h / 10)
+  const side = max(0, w - 12 * unit) / 2, extra = max(0, h - 10 * unit)
+  return { side, top: extra * .38, bottom: extra * .62 }
+}
 const jumpRecovery = .46
 const turnStart = jumpRecovery, turnEnd = turnStart + .82
 // 骨架沿用原来的动作刻度。重力按模型单位 / 秒² 计算。
@@ -13,8 +20,8 @@ const landingReach = land => 18 * (1 - clamp(land / .165, 0, 1)) ** 2
 // 垫步停稳时先试探性地蹲一下，回到半屈，第二次才把体重坐到后脚上。
 const crouch = (t, dip) => .29 * ease(t, -.62, -.43)
   + dip * hold(t, -.61, -.43, -.42, -.302) + .71 * ease(t, -.302, -.195)
-// 台上的猫要给竖起的尾尖和工具栏留出余量。
-const yardScale = () => min(width / 360, height / 328, max(1, height * (1 - deck.floor - deck.top) - 58) / 126)
+// height 是 10 个小院单位在屏幕上的高度。缩放时猫与道具的相对大小保持不变。
+const yardScale = () => height / 328
 
 class Ledge {
   constructor(wall = false) {

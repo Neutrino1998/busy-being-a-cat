@@ -1,3 +1,66 @@
+@media (min-width: 861px) {
+  body {
+    display: flex;
+    flex-direction: column;
+    min-height: min(100svh, 1120px);
+    max-width: 1540px;
+    padding: 0 clamp(32px, 4vw, 64px) 16px;
+  }
+  main { flex: 1 }
+  #stage { min-height: 420px }
+}
+@media (min-width: 960px) and (max-width: 1120px) {
+  #actions.expanded { grid-template-columns: repeat(9, minmax(0,1fr)) }
+}
+@media (max-width: 860px) {
+  #stage { min-height: 344px }
+}
+#stage { container-type: inline-size }
+#stage .scene { width: auto; height: auto }
+#fullscreen, .action-picker {
+  border: 1px solid #dacdbb9c;
+  background: #fffaf0ed;
+  box-shadow: 0 2px 3px #5b432407;
+  border-radius: 30px;
+  color: #473a2e;
+  font-weight: 500;
+}
+#fullscreen { padding: 8px 14px }
+#fullscreen:hover, .action-picker:hover { background: white; border-color: #bfa686 }
+#stage:not(.immersive) #fullscreen path:last-child,
+.immersive #fullscreen path:first-child, .immersive #compare, .action-picker { display: none }
+html:has(#stage.immersive) { overflow: hidden }
+#stage.immersive {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  z-index: 10;
+  border: none;
+  border-radius: 0;
+  outline: none;
+}
+.immersive .top > div:first-child { display: flex; align-items: center; gap: 8px }
+.immersive .action-picker { display: flex; align-items: center; position: relative; pointer-events: auto }
+#stage.immersive :is(.top, .bottom) {
+  left: max(14px, env(safe-area-inset-left));
+  right: max(14px, env(safe-area-inset-right));
+}
+#stage.immersive .top { top: max(12px, env(safe-area-inset-top)) }
+#stage.immersive .bottom { bottom: max(12px, env(safe-area-inset-bottom)) }
+.action-picker select { appearance: none; padding: 8px 31px 8px 14px; border-radius: inherit }
+.action-picker svg { position: absolute; width: 14px; right: 11px; pointer-events: none }
+@container (max-width: 530px) {
+  #stage .top button { padding: 7px; width: 35px; height: 35px }
+  .top button span { display: none }
+  .top button svg { display: block }
+  .immersive .top .key { display: none }
+}
+@container (max-width: 355px) {
+  .immersive .top #status { display: none }
+}
 #dayPanel:not([hidden]) {
   display: flex;
   align-items: center;

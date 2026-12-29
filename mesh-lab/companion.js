@@ -53,7 +53,7 @@ class Companion {
     this.riseTurn = null
     if (state === 'belly') {
       // 就近侧卧，贴近边缘时让头朝院子里。坐姿可以边降低重心边转向。
-      const room = width / 2 - 75 * chaseSize()
+      const room = width * (.5 + sideMargin) - 75 * chaseSize()
       const left = Math.abs(position[0]) > room ? position[0] > 0 : sin(angle) < -.3
       // 翻身时就选好伸腰的方向，避免双爪伸直时遮住眼睛。
       this.rollTo = left ? -angles.bellyStretch : angles.bellyStretch
@@ -119,9 +119,9 @@ class Companion {
 
   point(event) {
     if (!this.head || (drag && drag.id !== event.pointerId)) return
-    const box = stage.getBoundingClientRect()
-    const x = event.clientX - box.left - stage.clientLeft
-    const y = event.clientY - box.top - stage.clientTop
+    const box = sceneBox.getBoundingClientRect()
+    const x = event.clientX - box.left
+    const y = event.clientY - box.top
     const down = event.type === 'pointerdown'
     const hit = this.hitAt(x, y)
     const kind = drag?.kind ?? hit
@@ -252,11 +252,13 @@ class Companion {
     if (this.target.ball) return this.lineUp(...this.ball.screen(width, height))
     if (leaf) return this.lineUp(leaf.x * width, leaf.y * height)
     if (!high) {
-      const u = clamp(x, .035, .965)
-      // 门前的空地比花盆前更深。沿木台左侧逐渐收回到台脚外。
-      const back = .474 + .066 * ease(u, .13, .26)
-      const far = back + (deck.floor - .018 - back) * ease(u, deck.left - .057, deck.left)
-      let near = .045
+      const u = clamp(x, .035 - sideMargin, .965 + sideMargin)
+      // 院墙斜向延伸，木台两侧都能绕到台前。
+      const wall = (yardBounds.origin - .65 + 12 * u * Math.tan(yardBounds.angle)) * sin(yardPitch) / 10
+      const back = min(wall, .474 + .066 * ease(u, .13, .26))
+      const table = hold(u, deck.left - .057, deck.left, deck.right + .02, deck.right + .09)
+      const far = back + (deck.floor - .018 - back) * table
+      let near = .045 - lowerMargin
       for (const [left, , right, top] of this.ball.controls) {
         if (u * 12 >= left && u * 12 <= right) near = top * sin(yardPitch) / 10 + .015
       }
@@ -280,6 +282,14 @@ class Companion {
 
   resize() {
     this.ball.fitControls()
+    this.pointer = null
+    delete stage.dataset.tool
+    if (!this.jump && !this.high) {
+      const side = width * (.5 + sideMargin) - 54 * chaseSize()
+      position[0] = clamp(position[0], -side, side)
+      position[1] = max(position[1], height * (.12 - lowerMargin) - floorY())
+      if (position[0] > (deck.left - .5) * width && position[0] < .5 * width) position[1] = min(position[1], -8 * chaseSize())
+    }
     if (this.jump) this.jumpFrame(0)
     if (this.state === 'eat') position = mealPlace()
     if (this.state === 'play') {
@@ -309,8 +319,9 @@ class Companion {
     const pawHeight = this.high && play ? tapPoint(paw)[1] * cos(chaseView) * size : 0
     const outside = [floor[0] / size, front + (pawHeight - floor[1]) / depth]
     // 刚在台前转过身时，重心可能还压在台沿的投影内。沿离它最近的边让出蹬地空间。
-    if (outside[0] > left && outside[1] < front) {
-      if (outside[0] - left < front - outside[1]) outside[0] = left
+    if (outside[0] > left && outside[0] < right && outside[1] < front) {
+      const side = outside[0] < (left + right) / 2 ? left : right
+      if (Math.abs(outside[0] - side) < front - outside[1]) outside[0] = side
       else outside[1] = front
     }
     const support = ([x, z]) => [clamp(x, left + 38, right - 45), clamp(z, 36 - front, front - 30)]
@@ -321,10 +332,10 @@ class Companion {
     const near = support(outside)
     inside = mix(near, inside, min(1, 54 / max(1, Math.hypot(...difference(inside, near)))))
 
-    // 从台面沿跳跃方向与前沿、左沿求交。跳下留一爪距离，跳上留出前爪越过台沿的空间。
+    // 从台面沿跳跃方向与前沿、两侧求交。跳下留一爪距离，跳上留出前爪越过台沿的空间。
     const delta = difference(outside, inside)
     const [dx, dz] = unit(delta)
-    const edge = min(dx < 0 ? (left - inside[0]) / dx : Infinity,
+    const edge = min(dx ? ((dx < 0 ? left : right) - inside[0]) / dx : Infinity,
       dz > 0 ? (front - inside[1]) / dz : Infinity)
     const [px, , pz] = tapPoint(paw)
     const reach = this.high && play ? Math.hypot(px, pz) : 0
@@ -610,8 +621,9 @@ class Companion {
     for (let i = 0; i < 16; i++) {
       const a = bearing + i * TAU / 16
       const cx = x - arm * s * sin(a), cy = y + arm * s * cos(a) * depth
-      const margin = min(cx / s - 44, (width - cx) / s - 44, (cy - height * .12) / s,
-        (height * .49 - cy) / s, max((deck.left * width - cx) / s - 22, (floorY() - cy) / s - 7),
+      const margin = min((cx + width * sideMargin) / s - 44, (width * (1 + sideMargin) - cx) / s - 44,
+        (cy - height * (.12 - lowerMargin)) / s, (height * .49 - cy) / s,
+        max((deck.left * width - cx) / s - 22, (cx - width) / s - 22, (floorY() - cy) / s - 7),
         Math.hypot(cx - bx, (cy - by) / depth) / s - 52)
       // 两条绕行路线都可用时，优先沿上一帧的方向靠近。
       const change = previous == null ? 0 : 1 - cos(a - previous)
@@ -816,7 +828,7 @@ class Companion {
       const size = chaseSize()
       const fixed = add(start, scaleBy([dx, -dz * sin(chaseView)], size))
       // 在画布边缘缩小向外的步幅，留出回头的空间。
-      const room = dx * start[0] > 0 ? ease((width / 2 - Math.abs(start[0])) / size, 88, 108) : 1
+      const room = dx * start[0] > 0 ? ease((width * (.5 + sideMargin) - Math.abs(start[0])) / size, 88, 108) : 1
       position = mix(position, fixed, Math.abs(focus.plant) * room * (1 - clamp(previous.seated[0], 0, 1)))
     }
     this.plantFeet(previous, start, before)

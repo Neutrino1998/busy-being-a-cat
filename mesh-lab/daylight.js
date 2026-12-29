@@ -2,14 +2,19 @@
 // point in this map is where its ray meets z=0 in Blender's coordinate system.
 const sunSpace = `
 uniform vec2 slope;
+// xy 为 12×10 参考画幅占视口的比例，zw 为左下角偏移。阴影相机独立。
+uniform vec4 gate;
+vec2 toClip(vec2 uv){return (uv*gate.xy+gate.zw)*2.-1.;}
 const vec2 pitch=vec2(${Math.sin(yardPitch).toFixed(7)},${Math.cos(yardPitch).toFixed(7)});
 vec3 inYard(vec2 uv,float z){ return vec3(uv.x*12., (10.*uv.y-z*pitch.y)/pitch.x,z); }
 // 从树梢上方到地面以下留出余量。阴影偏移量用小院单位表示。
 const float sunTop=13.;
-const vec2 worldToUV=1./vec2(20.,25.);
+// 扩展阴影投影到可玩的地面边界，避免采样器把边缘的树影铺满屏幕。
+vec2 extraGround(){return vec2(12.,10./pitch.x)*gate.zw/gate.xy;}
+vec2 sunScale(){return 1./(vec2(20.,25.)+extraGround()*vec2(2.,1.));}
 const float depthPerUnit=1./(sunTop+1.);
 vec3 atSun(vec3 p) {
-  return vec3((p.xy+p.z*slope+vec2(4.,2.))*worldToUV, (sunTop-p.z)*depthPerUnit);
+  return vec3((p.xy+p.z*slope+vec2(4.,2.)+extraGround())*sunScale(), (sunTop-p.z)*depthPerUnit);
 }
 `
 const yardLights =
@@ -34,6 +39,8 @@ const vec3 glass=vec3(${windowLight.join(',')});
 uniform highp sampler2D sunDistance;
 float shade(vec3 pos,float bias){
   vec3 q=atSun(pos);
+  if(any(lessThan(q.xy,vec2(0.))) || any(greaterThan(q.xy,vec2(1.))))return 1.;
+  vec2 worldToUV=sunScale();
   q.z-=bias*depthPerUnit;
   vec2 pixel=1./vec2(textureSize(shadeMap,0));
   // 正交日光下以遮挡高度估计半影宽度。搜索和过滤都复用院子的深度图。
@@ -109,7 +116,7 @@ void main(){
   float h=pitch.x*position.y+pitch.y*position.z;
   float d=pitch.y*position.y-pitch.x*position.z;
   gl_Position=projectSun ? vec4(atSun(position)*2.-1.,1.) :
-    vec4(position.x/6.-1.,h*.2-1.,(d-8.)/24.,1.);
+    vec4(toClip(vec2(position.x/12.,h*.1)),(d-8.)/48.,1.);
 }`
 const yardFS = `#version 300 es
 precision highp float;
@@ -126,7 +133,7 @@ ${yardLights}
 float pool(vec2 d){return exp(-dot(d,d));}
 void main(){
   vec3 p=position, n=normalize(N);
-  vec2 uv=gl_FragCoord.xy/size;
+  vec2 uv=gl_FragCoord.xy/size-gate.zw/gate.xy;
   vec3 base=pigment.rgb;
   float k=dot(n,normalize(vec3(-slope,1.)));
   float facing=mix(.13,.84,smoothstep(-.07,.29,k));
@@ -194,9 +201,9 @@ void main(){
   contact=max(contact,.58*pool((uv*size-toy.xy)*vec2(1.,1.7)/toy.z));
   rgb*=1.-contact;
   rgb*=1.-.19*dusk*pool((uv-dish.xy)*vec2(1.,1.6)/(dish.z*1.17));
-  vec2 edge=uv*2.-1.;
+  vec2 edge=toClip(uv);
   rgb*=1.-vec3(.12,.09,.04)*smoothstep(.5,1.92,dot(edge,edge))*day;
-  if(laser.x>0.){
+  if(laser.z>=0.){
     vec3 delta=beamDelta(p);
     // 沿视线补偿门垫和落叶的厚度，光斑仍落在笔尖下方。高差大的物体只接反光。
     vec2 plane=delta.xy+vec2(0.,delta.z*pitch.y/pitch.x);
@@ -284,7 +291,7 @@ function makeYard(gl, program, buffer, catVertex) {
   }
   const still = depthTarget(2, 1536),
     moving = depthTarget(3, 1024)
-  let previousHour, previousTime, wall, previousRise = 0
+  let previousHour, previousTime, previousGate, wall, previousRise = 0
   function lighting(pass, light) {
     gl.uniform2fv(pass.slope, light.slope)
     gl.uniform3fv(pass.sky, light.sky)
@@ -295,7 +302,8 @@ function makeYard(gl, program, buffer, catVertex) {
   }
   return {
     lighting,
-    render(life, frame, cam, bowl, toy, base, laser, w, h, fbo, idx, triangles) {
+    render(life, frame, cam, bowl, toy, base, laser, viewportW, viewportH, fbo, idx, triangles, gate) {
+      const w = viewportW * gate[0], h = viewportH * gate[1]
       const { light, eaten, breeze, rise = 0 } = life
       if (rise !== previousRise) {
         if (!wall) {
@@ -318,17 +326,20 @@ function makeYard(gl, program, buffer, catVertex) {
         gl.bindBuffer(gl.ARRAY_BUFFER, mesh.transforms)
         gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(leaves.flatMap(leaf => leaf.instance())), gl.DYNAMIC_DRAW)
       }
-      if (previousHour !== light.hour || previousTime !== breeze.time) {
+      if (previousHour !== light.hour || previousTime !== breeze.time || previousGate !== gate) {
         still()
         gl.useProgram(sunDepth.id)
+        gl.uniform4fv(sunDepth.gate, gate)
         gl.uniform1i(sunDepth.projectSun, 1)
         gl.uniform2fv(sunDepth.slope, light.slope)
         drawBatches(sunDepth, breeze)
         previousHour = light.hour
         previousTime = breeze.time
+        previousGate = gate
       }
       moving()
       gl.useProgram(animal.id)
+      gl.uniform4fv(animal.gate, gate)
       gl.uniformMatrix4fv(animal.skin, false, frame.skin)
       gl.uniformMatrix3fv(animal.view, false, frame.view.flat())
       gl.uniform2f(animal.size, w, h)
@@ -345,8 +356,9 @@ function makeYard(gl, program, buffer, catVertex) {
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, triangles)
       gl.drawElements(gl.TRIANGLES, idx.length, gl.UNSIGNED_SHORT, 0)
       gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
-      gl.viewport(0, 0, w, h)
+      gl.viewport(0, 0, viewportW, viewportH)
       gl.useProgram(beauty.id)
+      gl.uniform4fv(beauty.gate, gate)
       lighting(beauty, light)
       gl.uniform1i(beauty.movingShade, 3)
       gl.uniform2f(beauty.size, w, h)

@@ -276,17 +276,20 @@ bounds = {'angle': angle, 'origin': garden(0, 0, 0)[1], 'pots': []}
 
 
 group = 'Sandstone'
-solid(5, -7, -0.12, 42, 27, 0.22, 'B4A897')
-for j in range(12):
-    for i in range(-8, 8):
-        col = rng.choice(['E6D2B0', 'E3D0AF', 'E6D5B6', 'E7D6B7', 'E3D0B1'])
+solid(5, -24, -0.12, 98, 62, 0.22, 'B4A897')
+# Extra paving for portrait and panoramic views must not reseed the garden.
+paving = Random(37)
+for j in range(26):
+    for i in range(-14, 14):
+        tile_rng = rng if j < 12 and -8 <= i < 8 else paving
+        col = tile_rng.choice(['E6D2B0', 'E3D0AF', 'E6D5B6', 'E7D6B7', 'E3D0B1'])
         solid(i * 2.44 + (j % 2) * 1.22, -j * 1.64 - 0.82, -0.055, 2.426, 1.625, 0.11, col)
 
 group = 'Courtyard'
-solid(6, 0.32, 3, 20, 0.6, 6, 'F0DDB1')
-solid(6, -0.046, 0.215, 20, 0.12, 0.43, 'C88A6F')
-solid(6, -0.085, 0.46, 20, 0.16, 0.083, 'DEAA81')
-for i in range(19):
+solid(6, 0.32, 10, 86, 0.6, 20, 'F0DDB1')
+solid(6, -0.046, 0.215, 86, 0.12, 0.43, 'C88A6F')
+solid(6, -0.085, 0.46, 86, 0.16, 0.083, 'DEAA81')
+for i in range(-20, 30):
     solid(i * 0.85, -0.113, 0.215, 0.021, 0.025, 0.429, '9D7264')
 # Size the stiles and panels from the opening. Keep both rows clear of the
 # horizontal lock rail even when the lever height changes.
@@ -430,6 +433,28 @@ solid(win_x, -0.395, bottom + 0.151, win_w - 0.3, 0.127, 0.034, '79B6A1')
 solid(win_x, -0.243, bottom - 0.124, win_w + 0.34, 0.57, 0.175, 'E7C59F')
 solid(win_x, -0.30, bottom - 0.02, win_w + 0.57, 0.76, 0.095, 'FFEDCB')
 window_light = garden(win_x, -0.38, bottom + 0.76)
+
+group = 'Upper storey'
+solid(6, -0.07, 6.53, 86, 0.24, 0.46, 'BB6752')
+solid(6, -0.26, 6.74, 86, 0.61, 0.16, 'E9A578')
+solid(6, -0.31, 6.86, 86, 0.73, 0.09, 'FFE3B4')
+for x in range(-12, 23, 2):
+    solid(x, -0.22, 6.41, 0.22, 0.55, 0.51, '914F42')
+
+
+def casement(x, z):
+    solid(x, -0.055, z, 3.16, 0.22, 3.44, 'FFF4D3')
+    solid(x, -0.21, z, 2.88, 0.16, 3.21, '497669')
+    solid(x, -0.30, z, 2.56, 0.08, 2.91, '699494')
+    solid(x, -0.36, z, 0.13, 0.13, 3.10, '548B79')
+    for dz in (-0.47, 0.47):
+        solid(x, -0.35, z + dz, 2.66, 0.08, 0.09, '548B79')
+    solid(x, -0.24, z - 1.74, 3.54, 0.67, 0.18, 'FFEDCB')
+
+
+casement(-2.41, 3.27)
+for x in (-3, 2.94, 8.88, 14.82):
+    casement(x, 9.96)
 
 group = 'Flower jars'
 
@@ -607,6 +632,15 @@ for species, x, y, a, scale, tone in [
     ('ginkgo', 11.48, 5.92, 0.69, 1.08, 4),
     ('ginkgo', 1.25, 9.68, 2.64, 0.84, 2),
     ('maple', 8.19, 12.13, 2.93, 0.88, 3),
+    ('ginkgo', -1.73, 5.65, -0.82, 0.96, 3),
+    ('ginkgo', -2.25, 5.14, 1.23, 0.76, 4),
+    ('maple', -0.92, 2.32, 0.38, 1.04, 2),
+    ('ginkgo', 13.55, 3.75, -1.43, 1.15, 4),
+    ('maple', 14.22, 8.68, 2.12, 0.97, 3),
+    ('maple', 1.90, -3.45, 2.21, 1.11, 2),
+    ('ginkgo', 9.72, -7.92, 0.21, 1.07, 3),
+    ('maple', 4.26, -11.47, 0.69, 1.03, 3),
+    ('ginkgo', 3.66, -11.94, -0.89, 0.87, 4),
 ]:
     put(species, (x, y, 0.009), (scale,) * 3, autumn[species][tone], a)
 
@@ -743,6 +777,9 @@ for ob in scene.objects:
         else 0
     )
     kind = ob.data['shape']
+    # Keep the tree wells in Blender, but don't cast their disks across playable tiles.
+    if not ob.visible_camera and kind == 'circle':
+        continue
     if kind == 'blade' or kind.endswith('_fan'):
         tag = 1
     elif kind == 'petal':
