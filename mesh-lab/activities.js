@@ -77,7 +77,7 @@ activities.belly = time => {
   const rock = sin(4.6 * t) * (hold(t, 1.08, 1.56, 2.31, 3.06) + hold(t, 3.7, 4.3, 5.2, 5.95))
   const hips = -2.76 * twist + .23 * rock
   const ribs = -2.18 * back + .16 * rock
-  p.recline = [low, hips, ribs]
+  p.recline = [low, hips, ribs, 0]
   p.hip = mix(p.hip, [6 + 5 * sin(hips), 19, -22], low)
   p.chest = mix(p.chest, [6 + 5 * sin(ribs), 19 + .58 * sin(3 * t), 15], low)
   p.spine = [-2.2 * back]
@@ -93,9 +93,10 @@ activities.belly = time => {
     const u = t - side * .16
     const reach = hold(u, 1.55, 1.85, 1.92, 2.28) + hold(u, 4.37, 4.65, 4.8, 5.29)
     const kick = hold(u, 1.27, 1.54, 1.61, 2.03) + hold(u, 3.81, 4.11, 4.18, 4.63)
-    fore[0] = mix(fore[0], add(p.chest, [side * 10, -2, 2]), low)
+    // 仰卧时肩根退到胸廓侧面，给下颌和前腿的厚度留出空间。
+    fore[0] = mix(fore[0], add(p.chest, [side * 10, -2, -11.5]), low)
     const curl = hold(t, .58, 1.19, 6.16, 6.66)
-    fore[1] = mix(fore[1], [side * (13 - 2 * reach), 7 - 13 * curl - 6 * reach, 18 + side + 4 * reach], low)
+    fore[1] = mix(fore[1], [side * (13 - 2 * reach), 7 - 13 * curl - 6 * reach, 18 + side + 1.5 * reach], low)
     fore[2] = mix(fore[2], [-side * 2, -3, -4 + 6 * reach], curl)
     hind[0] = mix(hind[0], add(p.hip, [side * 10, -2, 0]), low)
     const tuck = hold(t, .63, 1.23, 6.03, 6.61)
@@ -110,6 +111,78 @@ activities.belly = time => {
   return p
 }
 
+// 从翻身后收腕的姿势展开，最后回到同一个支撑。胸廓先侧倒，后腿晚一点放松。
+const bellyHold = 5.5
+const bellyStretchDuration = 7.2
+function bellyReach(p) {
+  const front = max(p.foreL[1][2], p.foreR[1][2]) - p.chest[2]
+  const back = p.hip[2] - min(p.hindL[1][2], p.hindR[1][2])
+  return p.recline[0] * max(ease(front, 6, 29), ease(back, 26, 36))
+}
+
+// 伸展和中途切换动作共用收爪路线，肩和腕一起退到下巴后面。
+function tuckForeleg(fore, amount) {
+  fore[0][2] -= 4 * amount
+  fore[1][2] -= 4 * amount
+}
+
+activities.bellyStretch = time => {
+  const t = time % bellyStretchDuration
+  const p = activities.belly(bellyHold)
+  const reach = hold(t, .1, 1.36, 4.9, 6.28)
+  const push = hold(t, .74, 2.28, 4.18, 6.1)
+  // 伸爪时肩先滚向一侧，骨盆反向抵住。后腿蹬开才把髋带过来，胸口已经往回翻。
+  const turn = hold(t, .36, 1.94, 1.94, 3.7)
+  const counter = hold(t, .56, 1.56, 1.56, 2.89)
+  const settle = hold(t, 1.78, 3.92, 4.86, 7.12)
+  const extra = hold(t, 3.62, 4.54, 4.54, 5.58)
+  p.recline[1] += 1.04 * settle - .29 * counter
+  p.recline[2] += .56 * turn - .15 * hold(t, .02, .36, .36, 1.05) + .33 * extra
+  // 后脑和后脚朝背侧展开，腰向腹侧顶出。反弓留在地面内。
+  const arch = hold(t, .55, 2.42, 2.76, 5.72)
+  p.recline[3] = -.63 * arch
+  p.hip = add(p.hip, [2 * counter + 4 * arch, -1.6 * settle, -8 * push])
+  const chest = p.chest
+  p.chest = add(chest, [-3 * turn + settle, -turn, 2 * reach + 3 * arch])
+  // 后脑贴着地面向背侧滚，颈部先给两只前爪让出同一侧的空间。
+  p.head = mix(p.head, [23 + 5 * arch, 29.1, 43 - arch + 3 * settle], reach)
+  p.angles = mix(p.angles, [-1.28 - .26 * arch, -.18 - .28 * turn, -1.43 + .65 * turn - .16 * arch + .19 * extra], reach)
+  p.squint[0] = hold(t, .06, .23, 5.51, 5.83)
+  p.ears = [.6 * reach, .53 * reach + .65 * hold(t, 4.8, 4.92, 4.98, 5.18)]
+  for (const side of [-1, 1]) {
+    const upper = side < 0
+    const fore = upper ? p.foreL : p.foreR
+    const hind = upper ? p.hindL : p.hindR
+    // 胸口翻开时下侧前爪向外摊，上侧前爪再往前够一次。
+    const arm = upper ? hold(t, .29, 1.68, 4.94, 5.86) : hold(t, .48, 1.91, 2.96, 3.82)
+    const root = [side * 7, -16, 0]
+    const wrist = upper ? [-2 - 8 * turn, -33 + 18 * arch, 34 + 4 * extra] : [12, -32 + 9 * arch, 33]
+    fore[0] = add(p.chest, mix(difference(fore[0], chest), root, arm))
+    fore[1] = mix(fore[1], add(p.chest, wrist), arm)
+    tuckForeleg(fore, sin(Math.PI * arm))
+    fore[2] = mix(fore[2], [side, -1 + 3 * arch, 6], arm)
+    if (!upper) {
+      const spread = hold(t, 2.68, 3.62, 3.86, 5.46)
+      fore[1] = add(fore[1], scaleBy([19, -8, 10], spread))
+      fore[2] = mix(fore[2], [0, 2, -5], hold(t, 3.74, 4.21, 4.38, 5.36))
+    }
+    const leg = hold(t - side * .12, .8, 2.32, 4.22, 6.14)
+    hind[0] = add(p.hip, [side * 10, -2, -2 * leg])
+    const ankle = upper ? mix([-22, -10, -36], [-12, 9, -38], settle)
+      : mix([-3, -6, -38], [11, 3, -36], settle)
+    hind[1] = mix(hind[1], add(p.hip, ankle), leg)
+    hind[2] = mix(hind[2], [4, 0, 11], leg)
+    hind[3] = mix(hind[3], [-3, 0, -6], leg)
+  }
+  // 趁后腿抬起，尾巴沿地面从臀侧扫到身后，尾尖迟一点跟上。
+  const root = p.tail[0]
+  p.tail = p.tail.map((v, i) => {
+    const sweep = hold(t - .06 * i, .48, 2.22, 4.86, 6.84)
+    return add(root, yaw(difference(v, root), -1.52 * sweep))
+  })
+  return p
+}
+
 // 在 IK 前对称翻转控制点，交换左右肢链。领巾仍按实际颈骨绑定。
 function mirrorBelly(p) {
   for (const v of [p.hip, p.chest, p.head, p.angles, p.pupils, ...p.foreL, ...p.foreR, ...p.hindL, ...p.hindR, ...p.tail]) {
@@ -118,6 +191,7 @@ function mirrorBelly(p) {
   p.angles[2] *= -1
   p.recline[1] *= -1
   p.recline[2] *= -1
+  p.recline[3] *= -1
   p.ears.reverse()
   Object.assign(p, { foreL: p.foreR, foreR: p.foreL, hindL: p.hindR, hindR: p.hindL })
 }
@@ -155,7 +229,7 @@ function petResting(p, t, released, direction, sleeping, view = -p.angles[0]) {
 
   // 肚皮朝上时交替收腕、轻蹬后脚，幅度跟随翻身程度。
   p.squint[0] = max(p.squint[0], ease(t, 0, .09) * (1 - ease(released, .97, 1.13)))
-  const curl = press * ease(Math.abs(p.recline[2]), .8, 1.9)
+  const curl = press * ease(Math.abs(p.recline[2]), .8, 1.9) * (1 - bellyReach(p))
   p.recline[1] -= .17 * rock * curl
   p.recline[2] += .12 * sin(6.3 * t - .55) * curl
   for (const side of [-1, 1]) {
@@ -229,7 +303,7 @@ activities.rollover = time => {
 
 activities.rub = time => {
   // 保持在翻身后的仰卧段，让交替蹬腿和收腕完全由抚摸驱动。
-  const p = activities.belly(5.5)
+  const p = activities.belly(bellyHold)
   const { t, released, alternate } = touchAt('rub', time)
   if (t >= 0) petResting(p, t, released, alternate ? -.76 : .76, false)
   return p

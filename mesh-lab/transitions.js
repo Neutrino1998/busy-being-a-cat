@@ -29,11 +29,11 @@ function wakePose(start, phase, t) {
 }
 
 // 翻正后直接坐下时，尾巴从地面绕到爪前，略过站稳后才有的高尾姿。
-function wrapTail(start, end, t, duration) {
+function wrapTail(start, end, t, duration, sweep) {
   return start.map((v, i) => {
     const u = ease(t, .04 + .04 * i, duration - .22 + .04 * i)
     const point = mix(v, end[i], u)
-    point[0] -= [0, 2, 4, 6, 9, 13][i] * sin(Math.PI * u)
+    point[0] -= ([0, 2, 4, 6, 9, 13][i] + 36 * sweep * i / 5) * sin(Math.PI * u)
     point[1] += [3, 1, 0, 0, 0, 0][i] * sin(Math.PI * u)
     return point
   })
@@ -50,20 +50,22 @@ function swingTail(from, to, u) {
   })
 }
 
-// 小院可以朝任一侧翻身。接着揉肚皮时沿用原来的侧向，镜头也从这一侧看。
+// 小院可以朝任一侧翻身。接着揉肚皮或伸展时沿用原来的侧向。
 const rolledLeft = p => p.recline[1] + p.recline[2] > .05
-const mirroredRoll = (p, action) => (action === 'belly' || action === 'rub') && rolledLeft(p)
+const onBack = action => action === 'belly' || action === 'rub' || action === 'bellyStretch'
+const mirroredRoll = (p, action) => onBack(action) && rolledLeft(p)
 
 Animator.connect = (start, action, focus, reaction) => {
   const sitting = seatedEntries.has(action)
   const sleep = action === 'sleep' || action === 'dream'
-  const belly = action === 'belly' || action === 'rub'
+  const belly = onBack(action)
   const curled = start.rest[0] + start.rest[1]
   const rolled = start.recline[0] + Math.abs(start.recline[1]) / 2.76
   const waking = curled > .01 && !sleep
   const unrolling = rolled > .01 && !belly
   const folded = curled > .01 ? phaseAt(sleepDepth, curled, .67, 3.48) : .67
-  const release = unrolling ? phaseAt(rollDepth, rolled, 7.34, 5.78) : 7.34
+  const extended = bellyReach(start)
+  const release = unrolling ? phaseAt(rollDepth, max(rolled, 2 * extended), 7.34, 5.78) : 7.34
   const flip = belly && rolled > .01 ? phaseAt(rollDepth, rolled, .06, 1.45) : 0
 
   // 洗脸、招手、挠痒先撤爪。吃饭和深伸展先抬胸，让下一步有地方落脚。
@@ -82,16 +84,21 @@ Animator.connect = (start, action, focus, reaction) => {
   const end = change ? join + length : recover
   // 支撑转换还在收尾时，下一段已经开始。没有额外的站立或端坐等待帧。
   const enter = max(0, end - (change ? min(.34, length * .6) : .21))
-  const touch = action === 'dream' || action === 'rub'
-  const approach = action === 'dream' ? (3.48 - folded) * .76 : action === 'rub' ? 1.45 - flip : 0
+  const proneStart = action === 'dream' || (belly && action !== 'belly')
+  const approach = !proneStart ? 0 : sleep ? (3.48 - folded) * .76 : 1.45 - flip
   const delay = enter + approach
   const offset = stretching ? phaseAt(t => ease(t, .42, 1.56), start.arch[0], .42, 1.56) + .04
     : action === 'sleep' ? folded : action === 'belly' ? flip : 0
-  const direct = focus ? .14 : touch ? .24 : .32
+  const direct = focus ? .14 : proneStart ? .24 : .32
   const swing = !change && !sitting && !focus
-  const duration = max(end, delay + direct, swing ? end + .48 : 0)
+  // 伸到头顶的爪子需要时间绕开脸颊，按这一帧的伸展程度放慢收腕。
+  const supported = waking || unrolling || change
+  // 尾巴还在后脚正后方时，先沿臀部外侧绕过脚掌。
+  const sweep = start.recline[0] * ease(-start.tail[5][2], 34, 88)
+  const blend = max(supported ? .15 : direct, .65 * extended, .64 * sweep)
+  const duration = max(end, delay + direct, swing ? end + .48 : 0, blend)
   const rate = reaction?.state === 'play' ? 1.48 : 1
-  const alignPose = !reaction && mirroredRoll(start, action) ? mirrorBelly : null
+  const alignPose = mirroredRoll(start, action) ? mirrorBelly : null
   const recoverPose = t => {
     if (waking) return wakePose(start, folded, t)
     if (unrolling) {
@@ -123,11 +130,11 @@ Animator.connect = (start, action, focus, reaction) => {
     return p
   }
   return {
-    offset, alignPose, delay: delay / rate, duration: duration / rate,
+    offset, alignPose: reaction ? null : alignPose, delay: delay / rate, duration: duration / rate,
     sample(goal, time) {
       const t = time * rate
-      // 摸睡猫和摸肚皮的预览从接触开始，先补齐躺下的路程。
-      if (touch && approach > 0 && t < delay + .24) {
+      // 从卧姿起步的动作先补齐躺下的路程。
+      if (proneStart && approach > 0 && t < delay + .24) {
         const age = max(0, t - enter)
         const prone = sleep ? activities.sleep(folded + age / .76) : activities.belly(flip + age)
         alignPose?.(prone)
@@ -140,11 +147,9 @@ Animator.connect = (start, action, focus, reaction) => {
         tailFrom = from.tail
         if (change && t > join) changeStance(goal, from, !sitting, (t - join) * .66 / length)
         else blendControls(goal, from, ease(t, enter, end))
-        if (unrolling && sitting) goal.tail = wrapTail(start.tail, target, t, end)
+        if (unrolling && sitting) goal.tail = wrapTail(start.tail, target, t, end, sweep)
       }
       // 承接任意时刻的打断与抚摸偏移。行走和奔跑共用相位，追逐时眼睛先锁住目标。
-      const supported = waking || unrolling || change
-      const blend = supported ? .15 : direct
       if (swing && t < end + .48) {
         // 翻身时先绕开后腿，再抬起尾尖。普通走跑保留较短的混合时间。
         const rise = unrolling ? end : 0
@@ -159,12 +164,21 @@ Animator.connect = (start, action, focus, reaction) => {
       }
       if (t < blend) {
         const tail = goal.tail
-        blendControls(goal, start, smooth(t / blend), focus)
+        const u = smooth(t / blend)
+        blendControls(goal, start, u, focus)
+        if (extended > 0) {
+          for (const [i, key] of ['foreL', 'foreR'].entries()) {
+            const lift = ease(start[key][1][2] - start.chest[2], 8, 40) * sin(Math.PI * u)
+            tuckForeleg(goal[key], lift)
+            goal[key][1][0] += (i ? 8 : -8) * lift
+            goal[key][1][1] -= 9 * lift
+          }
+        }
         // 反向时尾尖保留更长的惯性，等腰胯转过来再沿新路线收回。
         if (supported) goal.tail = tail
       }
-      if (supported && t < .33) {
-        goal.tail = start.tail.map((v, i) => mix(v, goal.tail[i], ease(t, 0, .15 + i * .036)))
+      if (supported && t < blend + .18) {
+        goal.tail = start.tail.map((v, i) => mix(v, goal.tail[i], ease(t, 0, blend + i * .036)))
       }
     }
   }

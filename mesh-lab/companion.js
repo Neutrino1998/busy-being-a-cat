@@ -55,7 +55,8 @@ class Companion {
       // 就近侧卧，贴近边缘时让头朝院子里。坐姿可以边降低重心边转向。
       const room = width / 2 - 75 * chaseSize()
       const left = Math.abs(position[0]) > room ? position[0] > 0 : sin(angle) < -.3
-      this.rollTo = left ? -angles.belly : angles.belly
+      // 翻身时就选好伸腰的方向，避免双爪伸直时遮住眼睛。
+      this.rollTo = left ? -angles.bellyStretch : angles.bellyStretch
       this.rollFrom = this.state === 'pet' && !this.standing && Math.abs(wrap(this.rollTo - angle)) < 1.65 ? angle : null
     } else this.pat = -10
     this.state = state
@@ -831,13 +832,14 @@ class Companion {
         if (this.rollFrom != null) {
           angle = this.rollFrom + wrap(goalAngle - this.rollFrom) * ease(t, .04, .96)
         } else if (this.turn || Math.abs(wrap(angle - goalAngle)) >= .1) return 'stand'
-        // 保持仰卧，放手后再从收腿阶段自然翻回来。
-        if (this.petting && t > 5.5) {
-          this.age = max(5.5, t - 2 * dt)
+        // 揉肚皮时保持收腕。松手后顺势伸展，再从卧姿翻回去洗脸。
+        if (t < bellyHold) return 'belly'
+        if (this.petting && gait !== 'bellyStretch') {
+          this.age = bellyHold
           return 'belly'
         }
-        if (t > 7.4) this.enter('wash')
-        return 'belly'
+        if (t >= bellyHold + bellyStretchDuration && !this.petting) this.enter('wash')
+        return 'bellyStretch'
       case 'wash':
         if (t > 5.36) this.enter(this.laps % 2 === 0 ? 'scratch' : 'bed')
         return t < .65 || t > 5 ? 'sit' : 'groom'
@@ -895,7 +897,10 @@ class Companion {
       return
     }
     this.cadence = gait === 'walk' ? max(.36, pace / walkStep) : null
-    animator.step(dt, gait, mouse, 0, +$('damping').value, null, this, gait === 'belly' ? this.age : undefined)
+    // 伸到一半又被摸时，收爪后停在仰卧姿势，不循环伸腰。
+    const sample = gait === 'belly' ? this.age
+      : gait === 'bellyStretch' ? clamp(this.age - bellyHold, 0, bellyStretchDuration) : undefined
+    animator.step(dt, gait, mouse, 0, +$('damping').value, null, this, sample)
     if (animator.preparing) this.age = max(0, this.age - dt)
     if (Math.abs(this.bend) + Math.abs(this.trail) > .001) {
       this.steer(0, 0, 0, dt)
@@ -911,7 +916,7 @@ class Companion {
       p.dish[0] = 0
       // 休息时只自然眨眼，长时间压住上睑由生气表情单独控制。
       if (moods[gait]) p.squint[0] = 0
-      if (gait === 'belly' && this.rollTo < 0) mirrorBelly(p)
+      if (onBack(gait) && this.rollTo < 0) mirrorBelly(p)
       if (this.state === 'belly' && this.petting && this.age < .85) p.squint[0] = 1
     }
     if (this.turn && gait === 'stand') {
@@ -962,7 +967,7 @@ class Companion {
         leg[1][1] += 5 * swipe
         leg[1][0] += paw * (4 - (8 + 3.5 * sin(this.clock * 3)) * swipe)
       }
-    } else if (this.petting && (gait === 'sleep' || gait === 'belly')) {
+    } else if (this.petting && (gait === 'sleep' || onBack(gait))) {
       petResting(p, this.clock - this.rubStart, this.clock - this.pat, this.side, gait === 'sleep', angle)
     } else if (this.state === 'pet') {
       petHead(p, this.age, this.clock - this.pat, this.side, this.standing, this.clock)
@@ -999,6 +1004,7 @@ class Companion {
     if (this.jump) return this.high ? '跳回地面' : '跳上高台'
     if (this.petting && this.state === 'sleep') return '梦里蹭蹭'
     if (this.petting && this.belly && this.state === 'belly') return '揉揉肚皮'
+    if (this.state === 'belly' && gait === 'bellyStretch') return '躺着伸腰'
     if (this.state === 'play') {
       if (this.hit) return '拍到了！'
       if (this.chasingBall) return gait === 'tap' ? '准备拨球' : '追球中'

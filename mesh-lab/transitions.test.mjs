@@ -7,8 +7,8 @@ import { runInNewContext } from 'node:vm'
 const scripts = ['../motion-lab/math.js', 'skeleton.js', '../motion-lab/motion.js', 'activities.js', 'transitions.js', 'companion.js']
 const source = scripts.map(path => readFileSync(new URL(path, import.meta.url), 'utf8')).join('\n')
 const scene = { structuredClone, $: () => ({ value: .75 }), wrap: a => Math.atan2(Math.sin(a), Math.cos(a)) }
-const { Animator, mirrorBelly, skeleton, Companion, yaw } = runInNewContext(
-  source + '\n;({ Animator, mirrorBelly, skeleton, Companion, yaw })', scene)
+const { Animator, mirrorBelly, skeleton, palette, Companion, yaw } = runInNewContext(
+  source + '\n;({ Animator, mirrorBelly, skeleton, palette, Companion, yaw })', scene)
 
 const poses = { stand: 0, sit: 0, sleep: 4, belly: 2.6 }
 
@@ -69,12 +69,127 @@ test('翻身时高尾与垂尾之间的弧长，不会缩成半截', () => {
 test('同姿势的抚摸直接接入，保留小院朝左翻身的方向', () => {
   const cat = new Animator('belly', 2.6)
   mirrorBelly(cat.control)
-  for (const name of ['rub', 'belly']) {
+  for (const name of ['rub', 'bellyStretch', 'belly']) {
     for (let i = 0; i < 10; i++) assert.ok(play(cat, name, .1).recline[1] > 2)
   }
   const sleeping = new Animator('sleep', 4)
   assert.ok(play(sleeping, 'dream', .5).rest[1] > .95)
   assert.ok(play(sleeping, 'sleep', .5).rest[1] > .95)
+})
+
+test('躺着伸腰时肩先翻、髋反向转，后腿蹬开后胸口先转回来', () => {
+  const cat = new Animator('bellyStretch')
+  const rollAt = seconds => {
+    const bones = skeleton(play(cat, 'bellyStretch', seconds))
+    // 骨盆向后滚时会经过 ±π，把仰卧作为零点，跨过背部时角度仍然连续。
+    return [bones.Spine4, bones.Spine0].map(({ axes: [[x, y]] }) => Math.atan2(-y, -x))
+  }
+  const [chest, hip] = rollAt(.4)
+  const [reachChest, reachHip] = rollAt(1.2)
+  const [openChest, openHip] = rollAt(2)
+  assert.ok(reachChest > chest + .4 && reachHip < hip - .1)
+  assert.ok(openChest < reachChest - .2 && openHip > reachHip + .8)
+  assert.ok(openChest < openHip)
+})
+
+test('躺着伸腰时前爪先伸、后腿再蹬，侧滚时错开收爪', () => {
+  const cat = new Animator('bellyStretch')
+  const early = skeleton(play(cat, 'bellyStretch', 1.25))
+  assert.ok(early.ArmL5.end[2] > cat.pose.chest[2] + 18 && early.LegL7.end[2] > -50)
+  const peak = skeleton(play(cat, 'bellyStretch', .95))
+  const { head } = cat.pose
+  for (const side of ['L', 'R']) {
+    const paw = peak['Arm' + side + '5'].end
+    assert.ok(paw[0] < head[0] - 28 && paw[2] > head[2] + 6)
+    assert.ok(peak['Leg' + side + '7'].end[2] < -60)
+  }
+  const rest = skeleton(play(cat, 'bellyStretch', 1.5))
+  assert.ok(rest.ArmL5.end[2] > cat.pose.head[2] && rest.ArmR5.end[2] < cat.pose.chest[2] + 10)
+  const lastReach = skeleton(play(cat, 'bellyStretch', .7))
+  assert.ok(lastReach.ArmL5.end[2] > rest.ArmL5.end[2] + 2)
+  assert.ok(play(cat, 'bellyStretch', 2.8).recline[0] > .99)
+})
+
+test('躺着伸腰时腰向腹侧反弓，后脑和两只后脚在弧线的另一侧，左右翻身对称', () => {
+  for (const side of [1, -1]) {
+    const cat = new Animator('bellyStretch')
+    if (side < 0) {
+      mirrorBelly(cat.control)
+      cat.alignPose = mirrorBelly
+    }
+    const p = play(cat, 'bellyStretch', 2.4)
+    const bones = skeleton(p)
+    const midX = (bones.Spine0.origin[0] + bones.Spine4.end[0]) / 2
+    assert.ok(side * (bones.Spine2.end[0] - midX) < -8)
+    const center = (p.chest[0] + p.hip[0]) / 2
+    for (const end of [p.head, bones.LegL7.end, bones.LegR7.end]) {
+      assert.ok(side * (end[0] - center) > 3)
+    }
+  }
+})
+
+test('躺着伸腰时，头、胸、腰和髋的实际蒙皮始终接触地面', () => {
+  const model = readFileSync(new URL('model.js', import.meta.url), 'utf8')
+  const { bind, vertices } = runInNewContext(model + '\nCAT')
+  const data = Buffer.from(vertices, 'base64')
+  // 按主骨分组，复用顶点着色器的四权重蒙皮，只计算离地高度。
+  const regions = ['Head', 'Spine4', 'Spine2', 'Spine0']
+  const samples = []
+  for (let i = 0; i < data.length; i += 40) {
+    const region = regions.indexOf(bind[data[i + 24]][0])
+    if (region < 0) continue
+    samples.push({ region, i, x: data.readFloatLE(i), y: data.readFloatLE(i + 4), z: data.readFloatLE(i + 8) })
+  }
+  const cat = new Animator('bellyStretch')
+  for (let frame = 0; frame < 72; frame++) {
+    const skin = palette(bind, skeleton(play(cat, 'bellyStretch', .1)))
+    const lowest = regions.map(() => Infinity)
+    for (const { region, i, x, y, z } of samples) {
+      let height = 0
+      for (let k = 0; k < 4 && data[i + 28 + k]; k++) {
+        const j = data[i + 24 + k] * 16
+        height += (skin[j + 1] * x + skin[j + 5] * y + skin[j + 9] * z + skin[j + 13]) * data[i + 28 + k] / 255
+      }
+      lowest[region] = Math.min(lowest[region], height)
+    }
+    // 卧姿着色器把 0.5 以下的软组织压平到地面。
+    lowest.forEach((y, i) => assert.ok(y >= -5 && y <= .5, regions[i] + ' frame ' + frame + ' y=' + y))
+  }
+})
+
+test('躺着伸腰全程，肩根到爪尖都给头部留出空间', () => {
+  const cat = new Animator('bellyStretch')
+  for (let frame = 0; frame < 216; frame++) {
+    const p = play(cat, 'bellyStretch', 1 / 30)
+    const bones = skeleton(p)
+    for (const side of ['L', 'R']) {
+      const arm = 'Arm' + side
+      const points = [bones[arm + '0'].origin]
+      for (let i = 0; i < 6; i++) points.push(bones[arm + i].end)
+      for (const point of points) {
+        // 脸颊半径约 30，最细的爪垫半径约 6。
+        const d = Math.hypot(...point.map((v, i) => v - p.head[i]))
+        assert.ok(d > 35, arm + ' frame ' + frame)
+      }
+    }
+  }
+})
+
+test('伸到一半切换动作，爪垫平滑收回，切回仰卧互动时不翻正', () => {
+  for (const next of ['rub', 'belly', 'sit', 'stand']) {
+    const cat = new Animator('bellyStretch', 2.2)
+    let prev = skeleton(cat.pose)
+    for (let i = 0; i < 72; i++) {
+      const p = play(cat, next, 1 / 120)
+      if (next === 'rub' || next === 'belly') assert.ok(p.recline[0] > .98)
+      const now = skeleton(p)
+      for (const joint of ['ArmL5', 'ArmR5', 'LegL7', 'LegR7']) {
+        const delta = now[joint].end.map((v, axis) => v - prev[joint].end[axis])
+        assert.ok(Math.hypot(...delta) < 3, next + ' ' + joint + ' frame ' + i)
+      }
+      prev = now
+    }
+  }
 })
 
 test('短拱背接完整伸展，后掌留在原地，前趴时不再顶一次髋', () => {

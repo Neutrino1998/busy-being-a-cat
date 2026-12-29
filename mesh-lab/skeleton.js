@@ -71,7 +71,7 @@ function skeleton(p, thickness = 1) {
 
   // 端坐时让腰椎靠拢，横向撑开臀部，在同一条脊柱上保留腹部体积。
   const curled = clamp(p.rest[0], 0, 1)
-  const [low, hips, ribs] = p.recline
+  const [low, hips, ribs, sideBend] = p.recline
   const sitting = seat * (1 - curled)
   const stretch = smooth(p.arch[0])
   const bend = p.bend || 0
@@ -84,10 +84,10 @@ function skeleton(p, thickness = 1) {
   const halfArc = 1.2, chord = 2 * sin(halfArc)
   const back = Array.from({ length: 6 }, (_, i) => {
     const t = i / 5
-    // 蜷睡时沿圆弧等距布置椎骨，骨盆和胸廓一起朝里弯。
+    // 蜷睡和仰卧反弓沿同一圆弧向两侧弯，椎骨向弧顶均匀铺开。
     const a = (2 * t - 1) * halfArc
-    const u = t + curled * (.5 + sin(a) / chord - t)
-    const arc = curled * (cos(a) - cos(halfArc)) / chord
+    const u = t + (curled + Math.abs(sideBend)) * (.5 + sin(a) / chord - t)
+    const arc = (curled + sideBend) * (cos(a) - cos(halfArc)) / chord
     const center = add(mix(p.hip, p.chest, u), ridge)
     center[0] += arc * (p.chest[2] - p.hip[2])
     center[2] -= arc * (p.chest[0] - p.hip[0])

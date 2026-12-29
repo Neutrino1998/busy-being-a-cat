@@ -140,7 +140,7 @@ function controls(action, time, phase, look, turn, focus) {
     cloth: [.55 * breath, 0],
     lift: [raise],
     bow: [bow], arch: [0],
-    tongue: [0], dish: [0], rest: [0, 0], recline: [0, 0, 0],
+    tongue: [0], dish: [0], rest: [0, 0], recline: [0, 0, 0, 0],
     expression: [0, 0],
     squint: [stretch ? hold(s, 1.98, 2.115, 2.72, 2.91) : 0],
     tail: [[-3, 11, -18], [-22, 8, -23], [-33, 7.2, -12], [-35, 7.4, 8], [-27, 7 + .32 * tip, 23], [-13.5 + .7 * breath, 6.6 + tip, 32.4 - .12 * tip]],
