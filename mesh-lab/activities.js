@@ -984,11 +984,11 @@ moods.sit = moods.stand = moods.walk = (p, animator, turn, reaction) => {
     }
   }
 
-  // 专注时保留自然眨眼，等视线回来再慢慢眯眼。
+  // 日常只自然眨眼。慢眯眼留给手选的开心表情，抚摸反应独立叠加。
   p.expression = [frown, .55 * happy - .3 * impatient - .37 * frown]
   const watching = idle && !p.pupils.some(Boolean) ? listen(p, idleTime) : 0
   const slow = (1 - watching) * hold(auto ? t : time % 4.8, 2.16, 2.285, 2.71, 2.93)
-  p.squint[0] = (.19 + .81 * happy) * slow * (1 - impatient)
+  if (mood === 'happy') p.squint[0] = slow
   p.angles[1] += .09 * impatient - .1 * happy * slow
   p.angles[2] += .07 * happy - .066 * sweep * impatient
   p.ears[0] += impatient * (.9 + .36 * sweep)

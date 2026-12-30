@@ -40,6 +40,22 @@ test('五种支撑姿势之间可以双向切换', () => {
   }
 })
 
+test('日常端坐、站立和走路保持圆眼，主动开心、摸头和生气保留各自的眼型', () => {
+  for (const action of ['sit', 'stand', 'walk']) {
+    for (const mood of ['auto', 'relaxed', 'calm', 'impatient']) {
+      for (const t of [2.5, 7.3, 12.1, 14.5]) {
+        const p = new Animator(action, t, mood).pose
+        assert.equal(p.squint[0], 0, [action, mood, t].join(' '))
+        assert.equal(p.expression[0], 0)
+      }
+    }
+  }
+  assert.equal(new Animator('stand', 2.5, 'happy').pose.squint[0], 1)
+  assert.equal(new Animator('sit', 2.5, 'angry').pose.expression[0], 1)
+  assert.equal(new Animator('sleep', 4).pose.squint[0], 1)
+  assert.ok(new Animator('pet', 1).pose.squint[0] > .9)
+})
+
 test('歪头从颈部侧倾，换边后回正，四爪始终着地', () => {
   const cat = new Animator('sit')
   const rest = cat.pose
