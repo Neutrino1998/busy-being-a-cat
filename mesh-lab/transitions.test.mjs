@@ -7,8 +7,8 @@ import { runInNewContext } from 'node:vm'
 const scripts = ['../motion-lab/math.js', 'skeleton.js', '../motion-lab/motion.js', 'activities.js', 'transitions.js', 'companion.js']
 const source = scripts.map(path => readFileSync(new URL(path, import.meta.url), 'utf8')).join('\n')
 const scene = { structuredClone, $: () => ({ value: .75 }), wrap: a => Math.atan2(Math.sin(a), Math.cos(a)) }
-const { Animator, mirrorPose, skeleton, palette, Companion, yaw, probes, restingLoaf } = runInNewContext(
-  source + '\n;({ Animator, mirrorPose, skeleton, palette, Companion, yaw, probes, restingLoaf })', scene)
+const { Animator, IdleGaze, mirrorPose, skeleton, palette, Companion, yaw, probes, restingLoaf } = runInNewContext(
+  source + '\n;({ Animator, IdleGaze, mirrorPose, skeleton, palette, Companion, yaw, probes, restingLoaf })', scene)
 
 const poses = { stand: 0, sit: 0, loaf: 2, sleep: 4, belly: 2.6 }
 
@@ -78,6 +78,28 @@ test('端坐时能抬头看高处，也能低头看脚边', () => {
   assert.ok(low.angles[1] > .25 && low.pupils[1] < 0)
   assert.ok(high.head[2] < low.head[2] && high.head[1] > low.head[1])
 })
+
+for (const action of ['sit', 'stand', 'loaf']) {
+  test(action + ' 待机先转眼再转头，鼠标静止后恢复张望', () => {
+    const cat = new Animator(action, 0, 'calm')
+    const gaze = new IdleGaze()
+    const idle = { state: 'wait', pose(p) { gaze.apply(p, cat.time, .3, .1) } }
+    const watch = frames => {
+      for (let i = 0; i < frames; i++) cat.step(1 / 120, action, [0, 0], 0, .75, null, idle)
+      return cat.pose
+    }
+    const before = watch(186)
+    assert.ok(before.angles[0] > .35 && before.angles[1] < -.26)
+    gaze.notice(cat.time, -120, 75)
+    const glance = watch(15)
+    assert.ok(glance.pupils[0] < 0 && glance.angles[0] > .25)
+    const turned = watch(61)
+    assert.ok(turned.angles[0] < -.9 && turned.angles[1] > .3)
+    assert.deepEqual(before.foreL.at(-1), turned.foreL.at(-1))
+    assert.ok(Math.abs(watch(220).angles[0]) < .05)
+    assert.ok(watch(350).angles[0] < -.32)
+  })
+}
 
 test('揣手趴从端坐直接伏下，前爪换边内扣，转头时腕部不跟着滑动', () => {
   const cat = new Animator('sit')

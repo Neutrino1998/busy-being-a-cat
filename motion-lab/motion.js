@@ -134,9 +134,10 @@ function controls(action, time, phase, look, turn, focus, reaction) {
   const beat = TAU * phase, breath = sin(time * 2.5)
   const idle = time % 7.6
   const glance = u => hold(u, .72, .94, 1.7, 2.14) - hold(u, 4.24, 4.56, 5.5, 5.86)
-  // 网格版端坐有自己的侧耳和转头节奏。
-  const listening = action === 'sit' && moods.sit
-  const curious = ((action === 'sit' && !listening) || action === 'stand') && !look[0] && !look[1]
+  // 网格版待机有自己的侧耳和转头节奏。
+  const idlePose = action === 'sit' || action === 'stand'
+  const listening = idlePose && moods.sit
+  const curious = idlePose && !listening && !look[0] && !look[1]
   const gaze = curious ? glance(idle) : look[0]
   const follow = curious ? glance(idle - .14) : look[0]
   const tilt = curious ? hold(idle, 1, 1.52, 2.08, 2.72) : 0

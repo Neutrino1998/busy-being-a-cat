@@ -44,7 +44,8 @@ let chaseView = .36
 const dayPanel = $('dayPanel') ? setupDayPanel($('dayPanel'), () => { draw(); schedule() }) : null
 // 小院和单动作展示分别记住用户调过的材质，切换时只交换这一组参数。
 let otherMaterial = { stroke: 0, blend: 1 }
-let ledge, sceneFrame, companion
+let ledge, sceneFrame, companion, attention, headOnStage
+const idlePreview = { state: 'wait', pose(p) { attention.apply(p, animator.time, angle, elevation) } }
 let landing = [0, 0]
 let mouse = [0, 0], position = [0, 0], spot = [0, 0], gait = 'sit'
 const framing = { life: 0, chase: 0, sit: 1, tilt: 1, loaf: 1.1, stand: 1, wave: 1, walk: .98, run: .82, stretch: .91, arch: .95, stalk: 1, highPaw: .95, lowPaw: .95, rearUp: .74, scratch: 1.04, belly: .96, bellyStretch: .95, sleep: 1.07, groom: 1, eat: .92, pet: 1, dream: 1.18, rollover: 1, rub: 1.07, ledge: 0, wall: 0 }
@@ -208,7 +209,7 @@ function advance(dt) {
     const turn = chasing ? wrap(goalAngle - angle) : 0
     if (chasing) angle = wrap(angle + focus.spin * h)
     moveView(h)
-    animator.step(h, chasing ? gait : action, mouse, clamp(turn * 2, -1, 1), +$('damping').value, focus)
+    animator.step(h, chasing ? gait : action, mouse, clamp(turn * 2, -1, 1), +$('damping').value, focus, attention ? idlePreview : null)
   }
 }
 
@@ -272,6 +273,7 @@ function draw() {
     : height * .5 + dy - scale * (centerY - 17 * animator.pose.rest[0] - (54 - 44 * cos(elevation)) * dish - 33 * animator.pose.recline[0])
   const blend = layer === 1 ? 0 : +$('blend').value
   const rig = buildRig(animator.pose, angle, animator.time, +$('tail').value, blend, climbing || chasing ? chaseView : elevation)
+  if (attention) headOnStage = [x + rig.head[0] * scale, height - y - rig.head[1] * scale, scale]
   if (action === 'eat') rig.eaten = eatenAt(animator.elapsed % mealDuration)
   if (touchAction(action) && animator.action === action && layer === 3) {
     const { t, released } = touchAt(action, animator.elapsed)
@@ -445,6 +447,7 @@ function setAngle(view, pitch = .038) {
   }
   angle = goalAngle = view
   mouse = [0, 0]
+  attention?.clear()
   if (!playing) draw()
 }
 
@@ -519,6 +522,7 @@ function setAction(next) {
   // 场景可能直接驱动同名的站姿或步态，需要从当前帧重新接入。
   if (playing && (scene || wasScene)) animator.action = null
   action = next
+  attention = orbit && ['sit', 'stand', 'loaf'].includes(action) ? new IdleGaze() : null
   position = living ? [-.148 * width, 0] : [0, 0]
   gait = living ? 'sit' : 'stand'
   pace = 0
@@ -650,6 +654,10 @@ function point(event) {
     const maxPitch = action === 'bellyStretch' ? 1.48 : .8
     const pitch = orbit ? clamp(drag.pitch + (event.clientY - drag.y) * 1.8 / height, -.46, maxPitch) : .038
     setAngle(wrap(drag.start + (event.clientX - drag.x) / width * TAU), pitch)
+  } else if (!orbiting && attention && headOnStage) {
+    const [cx, cy, size] = headOnStage
+    if (event.pointerType !== 'touch') attention.notice(animator.time,
+      ((x + 1) * width / 2 - cx) / size, ((1 - y) * height / 2 - cy) / size)
   } else if (!orbiting) {
     mouse = [clamp(x * 1.7, -1, 1), clamp((y - .27) * 1.6, -1, 1)]
   }
@@ -790,6 +798,7 @@ if (orbit) orbit.onclick = () => {
   if (viewMove) viewMove.manual = true
   goalAngle = angle
   mouse = [0, 0]
+  attention?.clear()
   sync()
 }
 stage.onpointerdown = event => {

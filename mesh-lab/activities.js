@@ -60,7 +60,12 @@ function restingLoaf(time, look, tapAt) {
   return p
 }
 
-activities.loaf = (time, look) => restingLoaf(time, look)
+activities.loaf = (time, look, reaction) => {
+  const p = restingLoaf(time, look)
+  // 高处先看一眼脚下的球，再慢悠悠地四处看看。
+  if (!p.pupils.some(Boolean)) listen(p, reaction?.perched ? max(0, time - 2.4) : time, .69)
+  return p
+}
 
 // 先侧耳，随后歪头停一会儿，回正后换边。爪、肩和尾巴沿用端坐的支撑。
 activities.tilt = (time, [x, y] = [0, 0]) => {
@@ -861,6 +866,8 @@ function tailBeat(t) {
 // 尾中段先换向，尾尖晚一拍勾回来。连续扫几次后停顿，盘在身前时放轻。
 function swayTip(p, time, amount) {
   if (amount <= 0) return
+  // 平放时左右扫，悬垂时在竖直面摆。逐段转动，尾巴长度保持不变。
+  const rotate = p.tailHang ? pitch : yaw
   const t = time % 7.6
   const sweep = u => {
     const beats = hold(u, .06, .39, 2.53, 3.07) * sin(6.18 * u + .23 * sin(4 * u))
@@ -872,7 +879,7 @@ function swayTip(p, time, amount) {
     const segment = difference(tail[i], start)
     start = tail[i]
     const angle = [.18, .57, 1.15][i - 3] * amount * sweep(t - .09 * (i - 3))
-    tail[i] = add(tail[i - 1], yaw(segment, angle))
+    tail[i] = add(tail[i - 1], rotate(segment, angle))
   }
 }
 
@@ -916,7 +923,7 @@ function carryTail(p, time, high, lash, turn, { upright = 0, running = 0, beat =
 }
 
 // 耳朵先转向声源，瞳孔先行，头跟上后保持注视，再由视线带头回正。
-function listen(p, time) {
+function listen(p, time, strength = 1) {
   const t = time % 14.8
   const glance = delay => hold(t - delay, .96, 1.1, 3.18, 3.52)
     - .88 * hold(t - delay, 5.96, 6.14, 8.36, 8.77)
@@ -930,8 +937,37 @@ function listen(p, time) {
   p.ears[0] += .93 * hold(t, 5.82, 5.94, 6.14, 6.49)
   p.pupils = [1.85 * look - .82 * turn, 1.63 * height(0) - .68 * lift]
   p.expression[1] += .55 * Math.abs(look) * (1 - p.expression[0]) * (1 - p.expression[1])
-  aimFromNeck(p, .65 * turn, -.075 - .43 * lift, -.11 * glance(.2))
+  const nod = p.loaf[0] ? -.12 : -.075
+  aimFromNeck(p, strength * .65 * turn, nod - strength * .43 * lift, -strength * .11 * glance(.2))
   return ease(Math.abs(look), 0, .5)
+}
+
+// 鼠标相对头心的距离用模型单位表示。先动眼，再从颈部转头，静止后交还待机动作。
+class IdleGaze {
+  last = -Infinity
+
+  clear() { this.last = -Infinity }
+
+  notice(time, dx, dy) {
+    if (time - this.last > 1.65) this.start = time
+    this.last = time
+    this.pan = Math.atan2(dx, 79)
+    this.nod = Math.atan2(dy, Math.hypot(79, dx * .55))
+  }
+
+  apply(p, time, angle, elevation) {
+    const age = time - this.last
+    if (age >= 1.65) return
+    // 背向镜头时不强迫脖子绕过肩膀。
+    const facing = Math.atan2(sin(angle), cos(angle))
+    const weight = (1 - ease(age, 1.04, 1.65)) * (1 - ease(Math.abs(facing), 1.85, 2.7))
+    const pan = clamp(this.pan - facing, -1.08, 1.08)
+    const nod = clamp(this.nod - elevation, -.55, .47)
+    const t = time - this.start
+    const turn = weight * ease(t, .065, .32)
+    p.pupils = mix(p.pupils, [1.58 * pan, -3 * nod], weight * ease(t, 0, .08))
+    aimFromNeck(p, ...mix(p.angles, [pan, nod, -.085 * pan], turn))
+  }
 }
 
 // 慢慢提起，向下加速到触地。两拍之间留一段贴地时间。
@@ -974,19 +1010,21 @@ moods.sit = moods.stand = moods.walk = (p, animator, turn, reaction) => {
   animator.feeling = progress < 1 ? mix(animator.moodFrom, target, progress) : target
   const [happy, impatient, high, frown] = animator.feeling
   const sweep = tailBeat(time)
+  const standing = animator.action === 'stand' && (!reaction || reaction.state === 'wait')
   const idle = idleSit(animator.action, reaction)
   const idleTime = reaction?.age ?? time
   if (idle) seatedTail(p, idleTime, happy, impatient, auto)
   else if (!p.seated[0]) {
     carryTail(p, time, high, impatient, turn, { upright: happy })
-    if (!reaction || reaction.walking || reaction.state === 'look') {
+    if (standing || !reaction || reaction.walking || reaction.state === 'look') {
       swayTip(p, time, (1 - high) * (1 - impatient) * (1 - .46 * p.travel[0]))
     }
   }
 
   // 日常只自然眨眼。慢眯眼留给手选的开心表情，抚摸反应独立叠加。
   p.expression = [frown, .55 * happy - .3 * impatient - .37 * frown]
-  const watching = idle && !p.pupils.some(Boolean) ? listen(p, idleTime) : 0
+  const curious = idle || (standing && mood !== 'happy')
+  const watching = curious && !p.pupils.some(Boolean) ? listen(p, idleTime) : 0
   const slow = (1 - watching) * hold(auto ? t : time % 4.8, 2.16, 2.285, 2.71, 2.93)
   if (mood === 'happy') p.squint[0] = slow
   p.angles[1] += .09 * impatient - .1 * happy * slow

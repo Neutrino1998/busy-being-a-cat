@@ -32,6 +32,7 @@ class Companion {
     }
     this.high = false
     this.clock = 0
+    this.attention = new IdleGaze()
     this.laps = 0
     this.eaten = 0
     this.rubStart = 0
@@ -61,7 +62,6 @@ class Companion {
     } else this.pat = -10
     this.state = state
     this.age = 0
-    if (state === 'wander') mouse = [0, 0]
     if (state === 'toBowl') this.eaten = 0
   }
 
@@ -130,6 +130,7 @@ class Companion {
     if (event.pointerType !== 'touch') {
       this.pointer = [x, y]
       this.updateCursor(kind)
+      if (!drag) this.attention.notice(this.clock, (x - this.head.cx) / this.head.size, (y - this.head.cy) / this.head.size)
     }
     if (kind === 'ball') {
       if (down) this.offerBall()
@@ -146,16 +147,14 @@ class Companion {
       if (down) this.feed()
       return
     }
-    const { cx, cy, size } = this.head
-    const dx = (x - cx) / size, dy = (y - cy) / size
+    const { cx, size } = this.head
+    const dx = (x - cx) / size
     if (drag?.kind === 'light') {
       const u = x / width, v = 1 - y / height
       this.light(u, v, onBench(u, v))
     } else if (kind === 'pet' && hit === 'pet' && (playing || down)) {
       const center = this.belly && Math.abs(dx) > 26 ? this.belly[0] : cx
       this.pet((x - center) / (21 * size))
-    } else if (!drag) {
-      mouse = [clamp(dx / 55, -1, 1), clamp(-dy / 62, -1, 1)]
     }
   }
 
@@ -960,7 +959,7 @@ class Companion {
     // 伸到一半又被摸时，收爪后停在仰卧姿势，不循环伸腰。
     const sample = gait === 'belly' ? this.age
       : gait === 'bellyStretch' ? clamp(this.age - bellyHold, 0, bellyStretchDuration) : undefined
-    animator.step(dt, gait, mouse, 0, +$('damping').value, null, this, sample)
+    animator.step(dt, gait, [0, 0], 0, +$('damping').value, null, this, sample)
     if (animator.preparing) this.age = max(0, this.age - dt)
     if (Math.abs(this.bend) + Math.abs(this.trail) > .001) {
       this.steer(0, 0, 0, dt)
@@ -1040,6 +1039,9 @@ class Companion {
       p.angles[1] -= .24 * sin(this.age * 2)
       p.pupils = [-1.2, 1.1]
       p.expression[1] = .85 * hold(this.age, .03, .19, .62, 1.2)
+    }
+    if (!this.turn && (this.state === 'wait' || this.state === 'look' || this.state === 'proud')) {
+      this.attention.apply(p, this.clock, angle, chaseView)
     }
     // 先抬眼，再转头。叶片快落地时把视线平滑交还给追扑动作。
     const leaf = this.state === 'play' ? this.target?.leaf : this.watching
